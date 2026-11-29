@@ -35,6 +35,7 @@ function seed(): Report[] {
       description: "Water pipe burst near the market junction; water has been running onto the road since morning.",
       area: "Dilla, near the main market",
       status: "in_progress",
+      orgId: "water",
       history: [
         { status: "submitted", at: d(3) },
         { status: "under_review", at: d(2.5) },
@@ -46,10 +47,31 @@ function seed(): Report[] {
   ];
 }
 
+/**
+ * A report that is assigned or being worked on must have an organization. Older saved demo data (the sample report)
+ * did not, so give those reports the organization that handles their category.
+ */
+function repair(reports: Report[]): Report[] {
+  const working: Status[] = ["assigned", "in_progress", "resolution_submitted", "returned"];
+  const orgs = loadOrgs();
+  let changed = false;
+  for (const r of reports) {
+    if (!r.orgId && working.includes(r.status)) {
+      const match = orgs.find((o) => o.category === r.category);
+      if (match) {
+        r.orgId = match.id;
+        changed = true;
+      }
+    }
+  }
+  if (changed) save(reports);
+  return reports;
+}
+
 function load(): Report[] {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as Report[];
+    if (raw) return repair(JSON.parse(raw) as Report[]);
   } catch {
     /* fall through to seed */
   }

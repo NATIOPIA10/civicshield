@@ -187,8 +187,24 @@ describe("staff flow", () => {
 
     open("/staff");
     await signIn(user, "provider_water", "provider12345");
-    expect(await screen.findByText("No reports here yet.")).toBeInTheDocument();
+    // the water provider sees the water demo report, but not the electricity report
+    expect(await screen.findByRole("link", { name: "CS-2026-0001" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: reportId })).not.toBeInTheDocument();
+  });
+
+  it("gives the sample report an organization, and repairs older saved data that lacked one", async () => {
+    const user = userEvent.setup();
+    const legacy = {
+      id: "CS-2026-0001", trackingCode: "DEMO-1234", category: "water", description: "Water pipe burst near the market junction.",
+      area: "Dilla, near the main market", status: "in_progress", createdAt: new Date().toISOString(),
+      history: [{ status: "submitted", at: new Date().toISOString() }, { status: "in_progress", at: new Date().toISOString() }],
+    }; // saved by an older version: working, but no organization
+    localStorage.setItem("civicshield.mock.reports.v1", JSON.stringify([legacy]));
+
+    open("/staff");
+    await signIn(user, "provider_water", "provider12345");
+    expect(await screen.findByRole("link", { name: "CS-2026-0001" })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("civicshield.mock.reports.v1")!)[0].orgId).toBe("water"); // saved back
   });
 
   it("rejects a wrong password", async () => {
@@ -1067,5 +1083,89 @@ describe("sidebar joined to the page", () => {
     const tabs = within(sidebar).getAllByRole("link").filter((l) => l.className.includes("nav-tab"));
     expect(tabs).toHaveLength(1);
     expect(within(sidebar).getByRole("link", { name: "Public website" }).className).not.toContain("nav-tab");
+  });
+});
+
+describe("organizations page like the dashboard", () => {
+  async function openOrganizations(user: ReturnType<typeof userEvent.setup>) {
+    open("/staff");
+    await signIn(user, "admin", "admin12345");
+    await user.click(await screen.findByRole("link", { name: "Organizations" }));
+    await screen.findByText("Categories covered");
+  }
+  const stat = (label: string) => within(document.querySelector("dl")!).getByText(label).nextElementSibling;
+  const card = (name: string) => screen.getByRole("heading", { name }).closest("article")!;
+  const figure = (article: HTMLElement, label: string) => within(article).getByText(label).nextElementSibling;
+
+  it("shows summary cards and one card per organization", async () => {
+    const user = userEvent.setup();
+    await openOrganizations(user);
+    expect(stat("Organizations")).toHaveTextContent("4");
+    expect(stat("Staff accounts")).toHaveTextContent("4");
+    expect(stat("Reports assigned")).toHaveTextContent("1"); // the demo report
+    expect(stat("Categories covered")).toHaveTextContent("4 of 4");
+    expect(screen.getByText("Every category has an organization")).toBeInTheDocument();
+
+    const water = card("Water utility (sample)");
+    expect(water).toHaveTextContent("Handles Water supply");
+    expect(figure(water, "Staff accounts")).toHaveTextContent("1");
+    expect(figure(water, "Reports assigned")).toHaveTextContent("1");
+    const electric = card("Electric utility (sample)");
+    expect(electric).toHaveTextContent("Handles Electricity");
+    expect(figure(electric, "Reports assigned")).toHaveTextContent("0");
+    expect(screen.queryByText(/No organization handles:/)).not.toBeInTheDocument();
+  });
+
+  it("adds an organization as a new card and updates the numbers", async () => {
+    const user = userEvent.setup();
+    await openOrganizations(user);
+    await user.type(screen.getByLabelText("Name"), "Dilla Road Authority");
+    await user.selectOptions(screen.getByLabelText("Type of problems it handles"), "infrastructure");
+    await user.click(screen.getByRole("button", { name: "Add organization" }));
+    expect(await screen.findByText("Added Dilla Road Authority.")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Dilla Road Authority" }); // the new card appears once the list reloads
+    expect(card("Dilla Road Authority")).toHaveTextContent("Handles Construction and public infrastructure");
+    await waitFor(() => expect(stat("Organizations")).toHaveTextContent("5"));
+    expect(screen.getByLabelText("Name")).toHaveValue(""); // ready for the next one
+  });
+
+  it("says which categories have no organization, and stops saying so once one is added", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      "civicshield.mock.orgs.v1",
+      JSON.stringify([
+        { id: "electric", name: "Electric utility (sample)", category: "electricity" },
+        { id: "water", name: "Water utility (sample)", category: "water" },
+      ])
+    );
+    await openOrganizations(user);
+    expect(stat("Categories covered")).toHaveTextContent("2 of 4");
+    const notice = screen.getByText(/No organization handles:/);
+    expect(notice).toHaveTextContent("Network and telecommunications; Construction and public infrastructure");
+    expect(notice).toHaveTextContent("these categories cannot be assigned");
+
+    await user.type(screen.getByLabelText("Name"), "Telecom Co");
+    await user.selectOptions(screen.getByLabelText("Type of problems it handles"), "telecom");
+    await user.click(screen.getByRole("button", { name: "Add organization" }));
+    await waitFor(() => expect(screen.getByText(/No organization handles:/)).toHaveTextContent("this category cannot be assigned"));
+    expect(screen.getByText(/No organization handles:/)).not.toHaveTextContent("Network and telecommunications");
+  });
+
+  it("explains empty and duplicate names", async () => {
+    const user = userEvent.setup();
+    await openOrganizations(user);
+    await user.click(screen.getByRole("button", { name: "Add organization" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter the organization's name.");
+    await user.type(screen.getByLabelText("Name"), "water utility (sample)");
+    await user.click(screen.getByRole("button", { name: "Add organization" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("An organization with this name already exists."));
+  });
+
+  it("is only for administrators", async () => {
+    const user = userEvent.setup();
+    open("/staff/organizations");
+    await signIn(user, "provider_water", "provider12345");
+    expect(await screen.findByText(/This page is for city administrators/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 });
