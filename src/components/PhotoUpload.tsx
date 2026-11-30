@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { formatSize, readAsDataUrl, shrink } from "../imageUtils";
+import { useTranslation } from "react-i18next";
 
 export interface PhotoValue {
   name: string;
@@ -21,6 +22,7 @@ interface Props {
 }
 
 export default function PhotoUpload({ id, label, hint, optional = true, value, onChange }: Props) {
+  const { t } = useTranslation("public");
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,15 +30,15 @@ export default function PhotoUpload({ id, label, hint, optional = true, value, o
 
   const take = async (file?: File | null) => {
     if (!file) return;
-    if (!TYPES.includes(file.type)) return setError("Use a JPG, PNG or WebP photo.");
-    if (file.size > MAX_BYTES) return setError(`That photo is ${formatSize(file.size)}. Choose one smaller than 5 MB.`);
+    if (!TYPES.includes(file.type)) return setError(t("Use a JPG, PNG or WebP photo."));
+    if (file.size > MAX_BYTES) return setError(t("That photo is {{size}}. Choose one smaller than 5 MB.", { size: formatSize(file.size) }));
     setError("");
     setBusy(true);
     try {
       const preview = await readAsDataUrl(file);
       onChange({ name: file.name, size: file.size, preview, data: shrink(preview) });
     } catch {
-      setError("That file could not be read. Try another photo.");
+      setError(t("That file could not be read. Try another photo."));
     } finally {
       setBusy(false);
     }
@@ -46,7 +48,7 @@ export default function PhotoUpload({ id, label, hint, optional = true, value, o
     <div>
       <p id={`${id}-label`} className="font-semibold">
         {label}
-        {optional && <span className="ml-1 font-normal text-muted">(optional)</span>}
+        {optional && <span className="ml-1 font-normal text-muted">{t("(optional)")}</span>}
       </p>
 
       <input
@@ -65,14 +67,14 @@ export default function PhotoUpload({ id, label, hint, optional = true, value, o
 
       {value ? (
         <div className="mt-2 flex items-center gap-4 card p-3">
-          <img src={value.preview} alt="Selected photo preview" className="h-20 w-20 shrink-0 rounded object-cover" />
+          <img src={value.preview} alt={t("Selected photo preview")} className="h-20 w-20 shrink-0 rounded object-cover" />
           <div className="min-w-0 flex-1">
             <p className="truncate font-medium">{value.name}</p>
             <p className="text-sm text-muted">{formatSize(value.size)}</p>
           </div>
           <div className="flex flex-col items-end gap-1 text-sm">
-            <button type="button" onClick={() => input.current?.click()} className="link">Replace</button>
-            <button type="button" onClick={() => { onChange(null); setError(""); }} className="font-medium text-alert underline">Remove</button>
+            <button type="button" onClick={() => input.current?.click()} className="link">{t("Replace")}</button>
+            <button type="button" onClick={() => { onChange(null); setError(""); }} className="font-medium text-alert underline">{t("Remove")}</button>
           </div>
         </div>
       ) : (
@@ -88,12 +90,12 @@ export default function PhotoUpload({ id, label, hint, optional = true, value, o
           <svg aria-hidden viewBox="0 0 24 24" className="h-8 w-8 text-civic" fill="none" stroke="currentColor" strokeWidth="1.5">
             <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5V18a2 2 0 002 2h14a2 2 0 002-2v-1.5M12 15V4m0 0L8 8m4-4l4 4" />
           </svg>
-          <span className="font-medium">Drag a photo here, or <span className="link">choose a file</span></span>
+          <span className="font-medium">{t("Drag a photo here, or")} <span className="link">{t("choose a file")}</span></span>
           <span className="max-w-sm text-sm text-muted">{hint}</span>
         </label>
       )}
 
-      {busy && <p className="mt-2 text-sm text-muted" aria-live="polite">Preparing photo...</p>}
+      {busy && <p className="mt-2 text-sm text-muted" aria-live="polite">{t("Preparing photo...")}</p>}
       {error && <p role="alert" className="mt-2 text-sm text-alert">{error}</p>}
     </div>
   );

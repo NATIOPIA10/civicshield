@@ -11,6 +11,7 @@ export function HBar({ value, max, tone = "bg-civic" }: { value: number; max: nu
 
 /** Rounded vertical bars. The busiest period is dark green with a bubble, empty periods are hatched. */
 export function PillBars({ data }: { data: { label: string; count: number }[] }) {
+  const { t } = useTranslation("staff");
   const max = Math.max(1, ...data.map((d) => d.count));
   const peak = data.reduce((best, d, i) => (d.count > data[best].count ? i : best), 0);
   return (
@@ -26,7 +27,9 @@ export function PillBars({ data }: { data: { label: string; count: number }[] })
               <span className={`block w-full max-w-14 rounded-full ${tone}`} style={{ height }} aria-hidden />
             </div>
             <span className="mt-2 text-xs text-muted" aria-hidden>{d.label}</span>
-            <span className="sr-only">Week ending {d.label}: {d.count} new {d.count === 1 ? "report" : "reports"}</span>
+            <span className="sr-only">{t("Week ending {{date}}: {{count}} new {{reports}}", {
+              date: d.label, count: d.count, reports: t(d.count === 1 ? "report" : "reports"),
+            })}</span>
           </li>
         );
       })}
@@ -36,6 +39,7 @@ export function PillBars({ data }: { data: { label: string; count: number }[] })
 
 /** Half-circle gauge: closed (dark), in progress (mid), pending (hatched). */
 export function Gauge({ closed, progress, pending, total }: { closed: number; progress: number; pending: number; total: number }) {
+  const { t } = useTranslation("staff");
   const pct = total ? Math.round((closed / total) * 100) : 0;
   const part = (n: number) => (total ? (n / total) * 100 : 0);
   const c = part(closed);
@@ -47,7 +51,7 @@ export function Gauge({ closed, progress, pending, total }: { closed: number; pr
   );
   return (
     <div className="relative mx-auto w-full max-w-64">
-      <svg viewBox="0 0 200 108" role="img" aria-label={`${pct}% of reports closed`} className="w-full">
+      <svg viewBox="0 0 200 108" role="img" aria-label={t("{{percent}}% of reports closed", { percent: pct })} className="w-full">
         <defs>
           <pattern id="gauge-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <rect width="6" height="6" fill="#eef4f1" />
@@ -61,8 +65,10 @@ export function Gauge({ closed, progress, pending, total }: { closed: number; pr
       </svg>
       <div className="absolute inset-x-0 bottom-0 text-center" aria-hidden>
         <span className="block text-4xl font-bold leading-none tracking-tight">{pct}%</span>
-        <span className="mt-1 block text-xs text-muted">Closed</span>
+        <span className="mt-1 block text-xs text-muted">{t("Closed")}</span>
       </div>
     </div>
   );
 }
+import { useTranslation } from "react-i18next";
+
