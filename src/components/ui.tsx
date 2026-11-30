@@ -13,6 +13,9 @@ const TONE: Record<Status, string> = {
   closed: "bg-civic-soft text-civic-dark",
 };
 
+/** Soft colours for round initials (organizations, people). Pick one by index. */
+export const AVATAR_TONES = ["bg-civic-soft text-civic-dark", "bg-info-soft text-info", "bg-signal-soft text-signal", "bg-alert-soft text-alert"];
+
 export function StatusPill({ status }: { status: Status }) {
   return <span className={`pill ${TONE[status]}`}>{STATUS_LABEL[status]}</span>;
 }

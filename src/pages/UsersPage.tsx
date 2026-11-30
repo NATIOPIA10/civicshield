@@ -1,14 +1,24 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { createStaffUser, getSession, listStaffUsers } from "../api/client";
+import { Icon } from "../components/icons";
+import StatCard from "../components/StatCard";
+import { Alert, AVATAR_TONES, PageHeader } from "../components/ui";
 import { StaffUser } from "../types";
+import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
 
+type RoleFilter = "all" | "admin" | "provider";
+const ROLE_LABEL = { admin: "City administrator", provider: "Service provider" } as const;
+
 export default function UsersPage() {
+  usePageTitle("Staff accounts");
   const session = getSession();
-  const { orgs, orgName } = useOrganizations();
-  const [users, setUsers] = useState<StaffUser[]>([]);
+  const { orgs, orgName, loaded } = useOrganizations();
+  const [users, setUsers] = useState<StaffUser[] | null>(null);
+  const [filter, setFilter] = useState<RoleFilter>("all");
   const [form, setForm] = useState({ name: "", username: "", password: "", role: "provider" as "admin" | "provider", orgId: "" });
+  const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [ok, setOk] = useState("");
 
@@ -28,67 +38,133 @@ export default function UsersPage() {
       setErrors({});
       setOk(`Account ${res.username} created.`);
       setForm({ name: "", username: "", password: "", role: "provider", orgId: "" });
+      setShowPassword(false);
       load();
     } else {
       setErrors(res as Record<string, string>);
     }
   };
 
-  const field = "input mt-1";
-  const err = (k: string) => (errors[k] ? <p role="alert" className="mt-1 text-sm text-alert">{errors[k]}</p> : null);
+  const ready = loaded && users !== null;
+  const list = users ?? [];
+  const admins = list.filter((u) => u.role === "admin");
+  const providers = list.filter((u) => u.role === "provider");
+  const withoutTeam = orgs.filter((o) => !providers.some((u) => u.orgId === o.id));
+  const shown = filter === "all" ? list : list.filter((u) => u.role === filter);
+  const err = (k: string) => (errors[k] ? <p role="alert" className="mt-1 text-sm font-medium text-alert">{errors[k]}</p> : null);
+  const chip = (active: boolean) =>
+    `rounded-full px-4 py-2 text-sm font-semibold transition-colors ${active ? "bg-civic text-white" : "text-muted hover:bg-civic-soft hover:text-civic-dark"}`;
 
   return (
     <div>
-      <h1 className="text-3xl font-bold tracking-tight">Staff accounts</h1>
-      <p className="mt-1 text-sm text-muted">City administrators and service-provider representatives.</p>
+      <PageHeader title="Staff accounts" subtitle="City administrators and service-provider representatives." />
 
-      <div className="mt-6 grid gap-8 lg:grid-cols-[1.6fr_1fr] lg:items-start">
-        <div className="overflow-x-auto card">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-line bg-paper text-muted">
-              <tr>{["Name", "Username", "Role", "Organization"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3 font-medium">{u.name}</td>
-                  <td className="px-4 py-3 font-mono">{u.username}</td>
-                  <td className="px-4 py-3">{u.role === "admin" ? "City administrator" : "Service provider"}</td>
-                  <td className="px-4 py-3">{u.role === "admin" ? "-" : orgName(u.orgId) ?? u.orgId}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {ready && (
+        <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard hero label="Total accounts" value={String(list.length)} hint="Everyone who can sign in" />
+          <StatCard label="City administrators" value={String(admins.length)} hint="Review, assign and close reports" />
+          <StatCard label="Service providers" value={String(providers.length)} hint="Do the work and report back" />
+          <StatCard
+            label="Organizations with a team"
+            value={`${orgs.length - withoutTeam.length} of ${orgs.length}`}
+            hint={withoutTeam.length === 0 ? "Every organization has a provider account" : "Some have no one to work on reports"}
+          />
+        </dl>
+      )}
+
+      {ready && withoutTeam.length > 0 && (
+        <div className="mt-6">
+          <Alert tone="info" role="status">
+            No provider account yet for: {withoutTeam.map((o) => o.name).join("; ")}. Reports assigned to {withoutTeam.length > 1 ? "them" : "it"} cannot be worked on until you add one.
+          </Alert>
         </div>
+      )}
 
-        <form onSubmit={add} noValidate className="card p-5">
-          <h2 className="font-semibold">Add an account</h2>
-          <label htmlFor="n" className="mt-4 block text-sm font-medium">Full name</label>
-          <input id="n" value={form.name} onChange={(e) => set("name", e.target.value)} className={field} />
+      <div className="mt-6 grid gap-6 xl:grid-cols-12 xl:items-start">
+        <section className="xl:col-span-8" aria-labelledby="accounts-heading">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="accounts-heading" className="text-base font-semibold">All accounts</h2>
+            {ready && (
+              <div className="inline-flex flex-wrap gap-1 rounded-full border border-line bg-white p-1" role="group" aria-label="Show accounts">
+                <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")} className={chip(filter === "all")}>All ({list.length})</button>
+                <button type="button" aria-pressed={filter === "admin"} onClick={() => setFilter("admin")} className={chip(filter === "admin")}>Administrators ({admins.length})</button>
+                <button type="button" aria-pressed={filter === "provider"} onClick={() => setFilter("provider")} className={chip(filter === "provider")}>Providers ({providers.length})</button>
+              </div>
+            )}
+          </div>
+
+          {!ready ? (
+            <p className="text-muted">Loading...</p>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {shown.map((u) => {
+                const tone = u.role === "admin" ? AVATAR_TONES[0] : AVATAR_TONES[Math.max(0, orgs.findIndex((o) => o.id === u.orgId)) % AVATAR_TONES.length];
+                return (
+                  <article key={u.id} className="card rounded-2xl p-5">
+                    <div className="flex items-center gap-3">
+                      <span aria-hidden className={`grid h-12 w-12 shrink-0 place-items-center rounded-full text-lg font-bold ${tone}`}>{u.name.charAt(0).toUpperCase()}</span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate font-semibold">{u.name}</h3>
+                        <p className="truncate font-mono text-sm text-muted">{u.username}</p>
+                      </div>
+                      <span className={`pill shrink-0 ${u.role === "admin" ? "bg-civic-soft text-civic-dark" : "bg-info-soft text-info"}`}>{ROLE_LABEL[u.role]}</span>
+                    </div>
+                    <p className="mt-4 flex items-center gap-2 border-t border-line pt-3 text-sm text-muted">
+                      <Icon name="building" className="h-4 w-4 shrink-0 text-civic" />
+                      <span className="truncate">{u.role === "admin" ? "All organizations" : orgName(u.orgId) ?? u.orgId}</span>
+                    </p>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <form onSubmit={add} noValidate className="card rounded-2xl p-6 xl:col-span-4">
+          <h2 className="text-base font-semibold">Add an account</h2>
+          <p className="mt-1 text-sm text-muted">Give the person their username and password. They can sign in right away.</p>
+
+          <label htmlFor="n" className="mt-5 block text-sm font-semibold">Full name</label>
+          <input id="n" value={form.name} onChange={(e) => set("name", e.target.value)} className="input mt-1" />
           {err("name")}
-          <label htmlFor="un" className="mt-4 block text-sm font-medium">Username</label>
-          <input id="un" value={form.username} onChange={(e) => set("username", e.target.value)} autoComplete="off" className={field} />
+
+          <label htmlFor="un" className="mt-4 block text-sm font-semibold">Username</label>
+          <input id="un" value={form.username} onChange={(e) => set("username", e.target.value)} autoComplete="off" className="input mt-1" />
           {err("username")}
-          <label htmlFor="pw" className="mt-4 block text-sm font-medium">Password (at least 8 characters)</label>
-          <input id="pw" type="password" value={form.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" className={field} />
+
+          <label htmlFor="pw" className="mt-4 block text-sm font-semibold">Password (at least 8 characters)</label>
+          <div className="relative mt-1">
+            <input id="pw" type={showPassword ? "text" : "password"} value={form.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" className="input pr-16" />
+            <button
+              type="button"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              onClick={() => setShowPassword((v) => !v)}
+              className="link absolute right-3 top-1/2 -translate-y-1/2 text-sm"
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
           {err("password")}
-          <label htmlFor="role" className="mt-4 block text-sm font-medium">Role</label>
-          <select id="role" value={form.role} onChange={(e) => set("role", e.target.value)} className={field}>
+
+          <label htmlFor="role" className="mt-4 block text-sm font-semibold">Role</label>
+          <select id="role" value={form.role} onChange={(e) => set("role", e.target.value)} className="input mt-1">
             <option value="provider">Service-provider representative</option>
             <option value="admin">City administrator</option>
           </select>
+
           {form.role === "provider" && (
             <>
-              <label htmlFor="org" className="mt-4 block text-sm font-medium">Organization</label>
-              <select id="org" value={form.orgId} onChange={(e) => set("orgId", e.target.value)} className={field}>
+              <label htmlFor="org" className="mt-4 block text-sm font-semibold">Organization</label>
+              <select id="org" value={form.orgId} onChange={(e) => set("orgId", e.target.value)} className="input mt-1">
                 <option value="">Choose...</option>
                 {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </select>
               {err("orgId")}
             </>
           )}
-          {ok && <p className="mt-3 text-sm text-civic" aria-live="polite">{ok}</p>}
-          <button className="mt-4 btn btn-primary">Create account</button>
+
+          {ok && <div className="mt-4"><Alert tone="success" role="status">{ok}</Alert></div>}
+          <button className="btn btn-primary mt-5 w-full">Create account</button>
           <p className="mt-3 text-xs text-muted">In this prototype, accounts and passwords stay in your browser only.</p>
         </form>
       </div>
