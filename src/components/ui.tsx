@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { STATUS_LABEL, Status } from "../types";
+import { useTranslation } from "react-i18next";
+import type { Status } from "../types";
 
 const TONE: Record<Status, string> = {
   submitted: "bg-line text-ink",
@@ -17,7 +18,8 @@ const TONE: Record<Status, string> = {
 export const AVATAR_TONES = ["bg-civic-soft text-civic-dark", "bg-info-soft text-info", "bg-signal-soft text-signal", "bg-alert-soft text-alert"];
 
 export function StatusPill({ status }: { status: Status }) {
-  return <span className={`pill ${TONE[status]}`}>{STATUS_LABEL[status]}</span>;
+  const { t } = useTranslation();
+  return <span className={`pill ${TONE[status]}`}>{t(`status.${status}`)}</span>;
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {

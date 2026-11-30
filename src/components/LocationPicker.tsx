@@ -1,6 +1,7 @@
 import "leaflet/dist/leaflet.css";
 import { useEffect } from "react";
 import { CircleMarker, MapContainer, TileLayer, useMap, useMapEvents } from "react-leaflet";
+import { useTranslation } from "react-i18next";
 
 export interface LatLng { lat: number; lng: number }
 const DILLA: [number, number] = [6.4089, 38.31];
@@ -20,9 +21,10 @@ function Recenter({ value }: { value: LatLng | null }) {
 }
 
 export default function LocationPicker({ value, onChange }: { value: LatLng | null; onChange: (p: LatLng | null) => void }) {
+  const { t } = useTranslation("public");
   return (
     <div>
-      <MapContainer center={DILLA} zoom={13} scrollWheelZoom={false} className="h-72 w-full rounded-lg border border-line lg:h-[28rem]" aria-label="Map for choosing the problem location">
+      <MapContainer center={DILLA} zoom={13} scrollWheelZoom={false} className="h-72 w-full rounded-lg border border-line lg:h-[28rem]" aria-label={t("Map for choosing the problem location")}>
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -33,9 +35,9 @@ export default function LocationPicker({ value, onChange }: { value: LatLng | nu
       </MapContainer>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="text-muted" aria-live="polite">
-          {value ? `Pin set at ${value.lat.toFixed(5)}, ${value.lng.toFixed(5)}` : "Tap the map to place a pin on the exact spot."}
+          {value ? t("Pin set at {{latitude}}, {{longitude}}", { latitude: value.lat.toFixed(5), longitude: value.lng.toFixed(5) }) : t("Tap the map to place a pin on the exact spot.")}
         </span>
-        {value && <button type="button" onClick={() => onChange(null)} className="link">Remove pin</button>}
+        {value && <button type="button" onClick={() => onChange(null)} className="link">{t("Remove pin")}</button>}
       </div>
     </div>
   );

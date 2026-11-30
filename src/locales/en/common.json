@@ -1,0 +1,68 @@
+{
+  "nav": {
+    "issues": "Public issues",
+    "track": "Track a report",
+    "staff": "Staff sign in",
+    "home": "Home"
+  },
+  "action": {
+    "reportIssue": "Report an issue",
+    "signIn": "Sign in",
+    "signUp": "Sign up",
+    "submit": "Submit"
+  },
+  "footer": {
+    "copyright": "CivicShield is a Dilla University final‑year project prototype. Reports made here are not sent to any institution.",
+    "citizens": "For citizens",
+    "staff": "For staff"
+  },
+  "brand": {
+    "name": "CivicShield",
+    "tagline": "Dilla City public services"
+  },
+  "homepage": {
+    "title": "CivicShield – Dilla City public services",
+    "subtitle": "One traceable record for every public‑service problem in Dilla City: reported, assigned, fixed and checked."
+  },
+  "language": {
+    "label": "Language",
+    "options": "Language options"
+  },
+  "accessibility": {
+    "skipToMain": "Skip to main content",
+    "main": "Main",
+    "forCitizens": "For citizens",
+    "forStaff": "For staff",
+    "home": "CivicShield home",
+    "mainNavigation": "Main",
+    "mobileNavigation": "Main mobile",
+    "closeMenu": "Close menu",
+    "openMenu": "Open menu"
+  },
+  "pages": {
+    "notFound": "Page not found."
+  },
+  "metadata": {
+    "title": "CivicShield - Dilla City public-service reports",
+    "description": "Report public-service problems in Dilla City and follow them until they are fixed."
+  },
+  "pageTitle": {
+    "default": "CivicShield - Dilla City public-service reports",
+    "withTitle": "{{title}} - CivicShield"
+  },
+  "status": {
+    "submitted": "Submitted",
+    "under_review": "Under review",
+    "incomplete": "Incomplete",
+    "duplicate": "Duplicate",
+    "verified": "Verified",
+    "assigned": "Assigned",
+    "in_progress": "In progress",
+    "resolution_submitted": "Resolution submitted",
+    "returned": "Returned for correction",
+    "resolved": "Resolved",
+    "closed": "Closed",
+    "rejected": "Rejected",
+    "reopened": "Reopened"
+  }
+}

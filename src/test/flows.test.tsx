@@ -122,7 +122,7 @@ describe("staff flow", () => {
     await staffAction(admin, reportId, { type: "approve" });
     await user.click(screen.getByRole("button", { name: "Show progress" }));
     expect(await screen.findByRole("heading", { name: "Resolved" })).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "5" }));
+    await user.click(screen.getByRole("radio", { name: "Rating 5" }));
     await user.click(screen.getByRole("button", { name: "Send feedback" }));
     expect(await screen.findByText(/Feedback received/)).toBeInTheDocument();
   });

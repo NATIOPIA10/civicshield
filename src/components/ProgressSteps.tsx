@@ -1,4 +1,5 @@
 import { Icon } from "./icons";
+import { useTranslation } from "react-i18next";
 
 const STAGES = ["Received", "Under review", "Assigned", "In progress", "Resolved"];
 
@@ -14,10 +15,11 @@ const INDEX: Record<string, number> = {
 export const stageIndex = (label: string) => INDEX[label] ?? -1;
 
 export default function ProgressSteps({ label }: { label: string }) {
+  const { t } = useTranslation("public");
   const current = stageIndex(label);
   if (current < 0) return null;
   return (
-    <ol aria-label="Progress" className="grid grid-cols-5">
+    <ol aria-label={t("Progress")} className="grid grid-cols-5">
       {STAGES.map((stage, i) => {
         const done = i < current || (i === current && current === STAGES.length - 1);
         const active = i === current && !done;
@@ -32,8 +34,8 @@ export default function ProgressSteps({ label }: { label: string }) {
               {done ? <Icon name="check" className="h-4 w-4" /> : i + 1}
             </span>
             <span className={`mt-2 text-xs sm:text-sm ${active || done ? "font-semibold text-ink" : "text-muted"}`}>
-              {stage}
-              <span className="sr-only">{done ? " (completed)" : active ? " (current step)" : " (not reached yet)"}</span>
+              {t(stage)}
+              <span className="sr-only">{done ? t(" (completed)") : active ? t(" (current step)") : t(" (not reached yet)")}</span>
             </span>
           </li>
         );
