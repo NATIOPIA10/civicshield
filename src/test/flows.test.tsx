@@ -1169,3 +1169,107 @@ describe("organizations page like the dashboard", () => {
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 });
+
+describe("staff accounts page like the dashboard", () => {
+  async function openAccounts(user: ReturnType<typeof userEvent.setup>) {
+    open("/staff");
+    await signIn(user, "admin", "admin12345");
+    await user.click(await screen.findByRole("link", { name: "Staff accounts" }));
+    await screen.findByText("Total accounts");
+  }
+  const stat = (label: string) => within(document.querySelector("dl")!).getByText(label).nextElementSibling;
+  const person = (name: string) => screen.getByRole("heading", { name }).closest("article")!;
+
+  it("shows summary cards and one card per person", async () => {
+    const user = userEvent.setup();
+    await openAccounts(user);
+    expect(stat("Total accounts")).toHaveTextContent("5");
+    expect(stat("City administrators")).toHaveTextContent("1");
+    expect(stat("Service providers")).toHaveTextContent("4");
+    expect(stat("Organizations with a team")).toHaveTextContent("4 of 4");
+    expect(screen.getByText("Every organization has a provider account")).toBeInTheDocument();
+    expect(screen.queryByText(/No provider account yet/)).not.toBeInTheDocument();
+
+    const water = person("Water utility (sample)");
+    expect(water).toHaveTextContent("provider_water");
+    expect(water).toHaveTextContent("Service provider");
+    const admin = person("City administrator");
+    expect(admin).toHaveTextContent("admin");
+    expect(admin).toHaveTextContent("All organizations");
+  });
+
+  it("filters the people by role", async () => {
+    const user = userEvent.setup();
+    await openAccounts(user);
+    await user.click(screen.getByRole("button", { name: "Administrators (1)" }));
+    expect(screen.getByRole("button", { name: "Administrators (1)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { name: "City administrator" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Water utility (sample)" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Providers (4)" }));
+    expect(screen.queryByRole("heading", { name: "City administrator" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Water utility (sample)" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "All (5)" }));
+    expect(screen.getByRole("heading", { name: "City administrator" })).toBeInTheDocument();
+  });
+
+  it("creates an account as a new card, with a password that can be shown or hidden", async () => {
+    const user = userEvent.setup();
+    await openAccounts(user);
+    await user.type(screen.getByLabelText("Full name"), "Sara Bekele");
+    await user.type(screen.getByLabelText("Username"), "sara");
+    const password = screen.getByLabelText(/^Password/);
+    await user.type(password, "longenough1");
+    expect(password).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: "Show password" }));
+    expect(password).toHaveAttribute("type", "text");
+    expect(screen.getByRole("button", { name: "Hide password" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Organization"), "roads");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(await screen.findByText("Account sara created.")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Sara Bekele" });
+    expect(person("Sara Bekele")).toHaveTextContent("Roads and construction office (sample)");
+    await waitFor(() => expect(stat("Total accounts")).toHaveTextContent("6"));
+    expect(screen.getByLabelText("Full name")).toHaveValue("");
+    expect(screen.getByLabelText(/^Password/)).toHaveAttribute("type", "password"); // hidden again for the next account
+  });
+
+  it("only asks for an organization when the account is for a provider", async () => {
+    const user = userEvent.setup();
+    await openAccounts(user);
+    expect(screen.getByLabelText("Organization")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Role"), "admin");
+    expect(screen.queryByLabelText("Organization")).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Role"), "provider");
+    expect(screen.getByLabelText("Organization")).toBeInTheDocument();
+  });
+
+  it("says which organizations have nobody to work on their reports, and stops once one is added", async () => {
+    const user = userEvent.setup();
+    const { createOrganization } = await import("../api/client");
+    const org = await createOrganization("Road Authority (sample)", "infrastructure");
+    if (typeof org === "string") throw new Error(org);
+    await openAccounts(user);
+    expect(stat("Organizations with a team")).toHaveTextContent("4 of 5");
+    expect(screen.getByText(/No provider account yet for: Road Authority \(sample\)/)).toHaveTextContent("cannot be worked on");
+    expect(screen.getByText("Some have no one to work on reports")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Full name"), "Dawit");
+    await user.type(screen.getByLabelText("Username"), "dawit");
+    await user.type(screen.getByLabelText(/^Password/), "longenough1");
+    await user.selectOptions(screen.getByLabelText("Organization"), org.id);
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(screen.queryByText(/No provider account yet/)).not.toBeInTheDocument());
+    expect(stat("Organizations with a team")).toHaveTextContent("5 of 5");
+  });
+
+  it("is only for administrators", async () => {
+    const user = userEvent.setup();
+    open("/staff/users");
+    await signIn(user, "provider_water", "provider12345");
+    expect(await screen.findByText(/This page is for city administrators/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument();
+  });
+});
