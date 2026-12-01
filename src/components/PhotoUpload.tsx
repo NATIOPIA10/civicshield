@@ -84,7 +84,7 @@ export default function PhotoUpload({ id, label, hint, optional = true, value, o
           onDragLeave={() => setDragging(false)}
           onDrop={(e) => { e.preventDefault(); setDragging(false); take(e.dataTransfer.files?.[0]); }}
           className={`mt-2 flex cursor-pointer flex-col items-center gap-1 rounded-lg border-2 border-dashed px-4 py-8 text-center peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-civic ${
-            dragging ? "border-civic bg-civic/5" : "border-line bg-white hover:border-civic"
+            dragging ? "border-civic bg-civic/5" : "border-line bg-surface hover:border-civic"
           }`}
         >
           <svg aria-hidden viewBox="0 0 24 24" className="h-8 w-8 text-civic" fill="none" stroke="currentColor" strokeWidth="1.5">

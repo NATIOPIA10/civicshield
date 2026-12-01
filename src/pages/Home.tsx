@@ -23,7 +23,7 @@ const STEPS: { icon: IconName; title: string; text: string }[] = [
 
 function Band({ tone, label, children }: { tone: "white" | "paper"; label: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={label} className={`${tone === "white" ? "bg-white" : "bg-paper"} py-12 md:py-16 ${PAD}`}>
+    <section aria-labelledby={label} className={`${tone === "white" ? "bg-surface" : "bg-paper"} py-12 md:py-16 ${PAD}`}>
       {children}
     </section>
   );
@@ -45,7 +45,7 @@ export default function Home() {
       <section className={`border-b border-line bg-gradient-to-br from-civic-soft via-white to-white py-12 md:py-20 ${PAD}`}>
         <div className="grid items-center gap-12 lg:grid-cols-[1.4fr_1fr]">
           <div>
-            <span className="pill border border-line bg-white text-civic-dark">{t("Dilla City public services")}</span>
+            <span className="pill border border-line bg-surface text-civic-dark">{t("Dilla City public services")}</span>
             <h1 className="mt-5 max-w-4xl text-4xl font-bold leading-[1.1] tracking-tight sm:text-5xl xl:text-6xl">
               {t("Report a public-service problem and follow it until it is fixed.")}
             </h1>

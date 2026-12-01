@@ -28,6 +28,10 @@
     "label": "Language",
     "options": "Language options"
   },
+  "theme": {
+    "switchToLight": "Switch to light mode",
+    "switchToDark": "Switch to dark mode"
+  },
   "accessibility": {
     "skipToMain": "Skip to main content",
     "main": "Main",

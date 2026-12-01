@@ -3,6 +3,7 @@
 @theme {
   --font-sans: "Public Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --color-surface: #ffffff;
   --color-ink: #0f1f26;
   --color-muted: #4d5f69;
   --color-paper: #f4f7f8;
@@ -20,6 +21,23 @@
   --color-panel: #f5f8f6;
   --color-civic-mid: #3f9b78;
   --color-civic-light: #9bd0b9;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-surface: #17242a;
+  --color-ink: #edf5f3;
+  --color-muted: #a9bab3;
+  --color-paper: #101a1d;
+  --color-line: #2b3b40;
+  --color-civic-soft: #17382f;
+  --color-signal-soft: #3a301c;
+  --color-alert-soft: #412521;
+  --color-info-soft: #1a3048;
+  --color-shell: #0c1517;
+  --color-panel: #121f22;
+  --color-civic-mid: #58b394;
+  --color-civic-light: #75b79f;
 }
 
 html { scroll-behavior: smooth; }
@@ -41,11 +59,11 @@ body {
   .btn-sm { @apply min-h-9 px-3.5 py-1.5 text-sm; }
   .btn-lg { @apply min-h-12 px-7 text-lg; }
   .btn-primary { @apply bg-civic text-white hover:bg-civic-dark; }
-  .btn-secondary { @apply border-2 border-civic bg-white text-civic hover:bg-civic hover:text-white; }
+  .btn-secondary { @apply border-2 border-civic bg-surface text-civic hover:bg-civic hover:text-white; }
   .btn-ghost { @apply text-civic hover:bg-civic-soft; }
-  .btn-danger { @apply border-2 border-alert bg-white text-alert hover:bg-alert hover:text-white; }
-  .input { @apply w-full rounded-lg border border-line bg-white px-3.5 py-2.5 text-base shadow-sm focus:border-civic; }
-  .card { @apply rounded-xl border border-line bg-white shadow-sm; }
+  .btn-danger { @apply border-2 border-alert bg-surface text-alert hover:bg-alert hover:text-white; }
+  .input { @apply w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-base shadow-sm focus:border-civic; }
+  .card { @apply rounded-xl border border-line bg-surface shadow-sm; }
   .link { @apply font-medium text-civic underline underline-offset-2 hover:text-civic-dark; }
   .pill { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold; }
 

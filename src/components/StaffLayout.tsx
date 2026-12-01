@@ -7,6 +7,7 @@ import { useAttention } from "../useAttention";
 import { Icon, IconName, Logo } from "./icons";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { ThemeToggle } from "./ThemeToggle";
 
 const ITEMS: { to: string; label: string; icon: IconName; adminOnly?: boolean }[] = [
   { to: "/staff", label: "Reports", icon: "clipboard" },
@@ -65,7 +66,7 @@ export default function StaffLayout() {
 
   return (
     <div className="min-h-screen md:flex">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:font-semibold focus:shadow-lg">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-2 focus:font-semibold focus:shadow-lg">
         {t("Skip to main content")}
       </a>
 
@@ -140,13 +141,14 @@ export default function StaffLayout() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={t("Search reports")}
-              className="w-full rounded-full border border-line bg-white py-2.5 pl-11 pr-12 text-sm shadow-sm focus:border-civic"
+              className="w-full rounded-full border border-line bg-surface py-2.5 pl-11 pr-12 text-sm shadow-sm focus:border-civic"
             />
             <kbd aria-hidden className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md border border-line bg-paper px-2 py-0.5 text-xs text-muted sm:block">/</kbd>
           </form>
 
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             <LanguageSwitcher />
+            <ThemeToggle />
             <div ref={bellRef} className="relative">
               <button
                 type="button"
@@ -154,7 +156,7 @@ export default function StaffLayout() {
                 aria-expanded={bellOpen}
                 aria-controls="attention-panel"
                 onClick={() => setBellOpen((o) => !o)}
-                className="relative grid h-11 w-11 place-items-center rounded-full border border-line bg-white text-ink shadow-sm hover:bg-civic-soft"
+                className="relative grid h-11 w-11 place-items-center rounded-full border border-line bg-surface text-ink shadow-sm hover:bg-civic-soft"
               >
                 <Icon name="bell" className="h-5 w-5" />
                 {attention.total > 0 && <span aria-hidden className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-alert px-1 text-xs font-bold text-white">{attention.total}</span>}

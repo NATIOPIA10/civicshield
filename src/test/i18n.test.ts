@@ -12,6 +12,12 @@ describe("language selection", () => {
 
     await i18n.changeLanguage("om");
     expect(i18n.t("nav.issues")).toBe("Rakkoolee uummataa");
+
+    await i18n.changeLanguage("drs");
+    expect(i18n.t("nav.issues")).toBe("Mannu hawwa");
+    expect(i18n.t("language.label")).toBe("Affo");
+    expect(i18n.getFixedT("drs", "public")("Choose the type of problem.")).toBe("Hawwu gosa dori.");
+    expect(i18n.getFixedT("drs", "staff")("Staff sign in")).toBe("Loosaanootu eela");
   });
 
   it("translates public phrases with punctuation", async () => {

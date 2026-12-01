@@ -168,7 +168,7 @@ export default function StaffReport() {
         <ul className="mt-2 grid gap-2">
           {(r.notes ?? []).length === 0 && <li className="text-sm text-muted">{t("No notes yet.")}</li>}
           {(r.notes ?? []).map((n, i) => (
-            <li key={i} className="rounded-lg border border-line bg-white p-3 text-sm"><p>{t(n.text)}</p><p className="mt-1 text-muted">{n.by}, {new Date(n.at).toLocaleString()}</p></li>
+            <li key={i} className="rounded-lg border border-line bg-surface p-3 text-sm"><p>{t(n.text)}</p><p className="mt-1 text-muted">{n.by}, {new Date(n.at).toLocaleString()}</p></li>
           ))}
         </ul>
       </section>

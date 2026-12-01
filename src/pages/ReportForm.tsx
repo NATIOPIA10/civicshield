@@ -149,10 +149,10 @@ export default function ReportForm() {
                 {CATEGORIES.map((c) => (
                   <label
                     key={c.id}
-                    className="group flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-white p-4 transition-colors hover:border-civic has-[:checked]:border-civic has-[:checked]:bg-civic-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-civic"
+                    className="group flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-4 transition-colors hover:border-civic has-[:checked]:border-civic has-[:checked]:bg-civic-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-civic"
                   >
                     <input type="radio" name="category" value={c.id} checked={category === c.id} onChange={() => setCategory(c.id)} className="sr-only" />
-                    <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-civic-soft text-civic group-has-[:checked]:bg-white">
+                    <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-civic-soft text-civic group-has-[:checked]:bg-surface">
                       <Icon name={CATEGORY_ICON[c.id]} className="h-5 w-5" />
                     </span>
                     <span>

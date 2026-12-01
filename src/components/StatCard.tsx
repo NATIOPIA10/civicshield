@@ -16,7 +16,7 @@ export default function StatCard({
         <Link
           to={to}
           aria-label={t("View reports: {{label}}", { label: t(label) })}
-          className={`absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border transition-colors ${hero ? "border-transparent bg-white text-civic-dark hover:bg-civic-soft" : "border-line text-ink hover:bg-civic-soft"}`}
+          className={`absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border transition-colors ${hero ? "border-transparent bg-surface text-civic-dark hover:bg-civic-soft" : "border-line text-ink hover:bg-civic-soft"}`}
         >
           <Icon name="arrowUpRight" className="h-4 w-4" />
         </Link>

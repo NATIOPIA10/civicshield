@@ -90,7 +90,7 @@ export default function UsersPage() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 id="accounts-heading" className="text-base font-semibold">{t("All accounts")}</h2>
             {ready && (
-              <div className="inline-flex flex-wrap gap-1 rounded-full border border-line bg-white p-1" role="group" aria-label={t("Show accounts")}>
+              <div className="inline-flex flex-wrap gap-1 rounded-full border border-line bg-surface p-1" role="group" aria-label={t("Show accounts")}>
                 <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")} className={chip(filter === "all")}>{t("All ({{count}})", { count: list.length })}</button>
                 <button type="button" aria-pressed={filter === "admin"} onClick={() => setFilter("admin")} className={chip(filter === "admin")}>{t("Administrators ({{count}})", { count: admins.length })}</button>
                 <button type="button" aria-pressed={filter === "provider"} onClick={() => setFilter("provider")} className={chip(filter === "provider")}>{t("Providers ({{count}})", { count: providers.length })}</button>

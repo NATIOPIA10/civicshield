@@ -52,12 +52,12 @@ i18n.on("languageChanged", (language) => {
 });
 
 // Typed translation helper: t<"common">("nav.issues") with key completion.
-export function t<NS extends FlatNamespace | string, K extends KeyPrefix<FlatNamespace, NS>>(
+export function t<NS extends FlatNamespace, K extends KeyPrefix<NS>>(
   ns: NS,
   key: K & string,
-  options?: Parameters<i18n.t>[2],
+  options?: Record<string, unknown>,
 ) {
-  return i18n.t(key as any, { ns, ...options }) as unknown as string;
+  return i18n.t(key as never, { ns, ...(options ?? {}) } as never) as unknown as string;
 }
 
 export { i18n };
