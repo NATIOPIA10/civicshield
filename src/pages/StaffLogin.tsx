@@ -2,6 +2,8 @@ import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { staffLogin } from "../api/client";
 import { Icon, Logo } from "../components/icons";
+import { LanguageSwitcher } from "../components/LanguageSwitcher";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { Alert } from "../components/ui";
 import type { StaffSession } from "../types";
 import { usePageTitle } from "../usePageTitle";
@@ -55,7 +57,13 @@ export default function StaffLogin({ onLogin }: { onLogin: (s: StaffSession) => 
 
       <div className="flex items-center justify-center p-6">
         <div className="w-full max-w-md">
-          <Link to="/" className="link inline-flex items-center gap-1 text-sm">{t("Back to the public website")}</Link>
+          <div className="flex items-center justify-between gap-3">
+            <Link to="/" className="link inline-flex items-center gap-1 text-sm">{t("Back to the public website")}</Link>
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              <LanguageSwitcher />
+            </div>
+          </div>
           <form onSubmit={submit} className="card mt-4 p-8">
             <h2 className="text-2xl font-bold tracking-tight">{t("Staff sign in")}</h2>
             <p className="mt-1 text-sm text-muted">{t("Use the account given to you by the city administration.")}</p>
@@ -67,7 +75,7 @@ export default function StaffLogin({ onLogin }: { onLogin: (s: StaffSession) => 
             <button disabled={busy || !username || !password} className="btn btn-primary mt-6 w-full">{busy ? t("Signing in...") : t("Sign in")}</button>
           </form>
           {import.meta.env.DEV && (
-            <p className="mt-4 rounded-lg bg-white p-3 text-xs text-muted">
+            <p className="mt-4 rounded-lg bg-surface p-3 text-xs text-muted">
               {t("Development accounts:")} <span className="font-mono">admin / admin12345</span>, {t("or")}{" "}
               <span className="font-mono">provider_water / provider12345</span> {t("(also provider_electric, provider_telecom, provider_roads).")}
             </p>

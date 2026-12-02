@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import ChatWidget from "./ChatWidget";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { Icon, Logo } from "./icons";
+import { ThemeToggle } from "./ThemeToggle";
 
 const wrap = "mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-10";
 
@@ -18,11 +19,11 @@ export default function Layout() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:font-semibold focus:shadow-lg">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-4 focus:py-2 focus:font-semibold focus:shadow-lg">
         {t("accessibility.skipToMain")}
       </a>
 
-      <header className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
         <div className={`${wrap} flex h-16 items-center justify-between gap-4`}>
           <Link to="/" className="flex items-center gap-2.5" aria-label={t("accessibility.home")}>
             <Logo />
@@ -41,6 +42,7 @@ export default function Layout() {
             </nav>
 
             <LanguageSwitcher />
+            <ThemeToggle />
 
             <button
               type="button"
@@ -56,7 +58,7 @@ export default function Layout() {
         </div>
 
         {open && (
-          <nav id="mobile-menu" aria-label={t("accessibility.mobileNavigation")} className="border-t border-line bg-white md:hidden">
+          <nav id="mobile-menu" aria-label={t("accessibility.mobileNavigation")} className="border-t border-line bg-surface md:hidden">
             <div className={`${wrap} grid gap-1 py-3`}>
               <NavLink to="/issues" className={navLink}>{t('nav.issues')}</NavLink>
               <NavLink to="/track" className={navLink}>{t('nav.track')}</NavLink>
@@ -71,7 +73,7 @@ export default function Layout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-line bg-white">
+      <footer className="border-t border-line bg-surface">
         <div className={`${wrap} grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]`}>
           <div>
             <div className="flex items-center gap-2.5">

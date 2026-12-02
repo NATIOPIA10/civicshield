@@ -122,7 +122,7 @@ export default function TrackReport() {
                         aria-checked={rating === n}
                         aria-label={t("Rating {{number}}", { number: n })}
                         onClick={() => setRating(n)}
-                        className={`h-11 w-11 rounded-lg border text-lg font-semibold transition-colors ${rating === n ? "border-civic bg-civic text-white" : "border-line bg-white hover:border-civic"}`}
+                        className={`h-11 w-11 rounded-lg border text-lg font-semibold transition-colors ${rating === n ? "border-civic bg-civic text-white" : "border-line bg-surface hover:border-civic"}`}
                       >
                         {n}
                       </button>

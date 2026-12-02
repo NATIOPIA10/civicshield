@@ -1,68 +1,72 @@
 {
   "nav": {
-    "issues": "Public issues",
-    "track": "Track a report",
-    "staff": "Staff sign in",
-    "home": "Home"
+    "issues": "Mannu hawwa",
+    "track": "Ripoortii hordofi",
+    "staff": "Loosaanootu eela",
+    "home": "Mine"
   },
   "action": {
-    "reportIssue": "Report an issue",
-    "signIn": "Sign in",
-    "signUp": "Sign up",
-    "submit": "Submit"
+    "reportIssue": "Hawwo odeessi",
+    "signIn": "Eeli",
+    "signUp": "Galmaa'i",
+    "submit": "Soyi"
   },
   "footer": {
-    "copyright": "CivicShield is a Dilla University final-year project prototype. Reports made here are not sent to any institution.",
-    "citizens": "For citizens",
-    "staff": "For staff"
+    "copyright": "CivicShield Dilla Yunivarsitii xumura barnoota pirojektii yaaliiti. Kooyye soyyinoonni ripoortii ayyi dhaabbatirammo hin soyamanno.",
+    "citizens": "Katamu mannaaf",
+    "staff": "Loosaanootaaf"
   },
   "brand": {
     "name": "CivicShield",
-    "tagline": "Dilla City public services"
+    "tagline": "Dilla katami mannu oggimma"
   },
   "homepage": {
-    "title": "CivicShield - Dilla City public services",
-    "subtitle": "One traceable record for every public-service problem in Dilla City: reported, assigned, fixed and checked."
+    "title": "CivicShield – Dilla katami mannu oggimma",
+    "subtitle": "Dilla katamaara hee'ranno mannu oggimmu hawwo duuchchankaaf mitto hordoffamanno galmee: odeessamanno, gashshinoonni, qajeelchamanno hatto buuxamanno."
   },
   "language": {
-    "label": "Language",
-    "options": "Language options"
+    "label": "Affo",
+    "options": "Affo dooro"
+  },
+  "theme": {
+    "switchToLight": "Caanichchu gara higgi",
+    "switchToDark": "Tunsichu gara higgi"
   },
   "accessibility": {
-    "skipToMain": "Skip to main content",
-    "main": "Main",
-    "forCitizens": "For citizens",
-    "forStaff": "For staff",
-    "home": "CivicShield home",
-    "mainNavigation": "Main",
-    "mobileNavigation": "Main mobile",
-    "closeMenu": "Close menu",
-    "openMenu": "Open menu"
+    "skipToMain": "Qara qabiyyeera sa'i",
+    "main": "Qara",
+    "forCitizens": "Katamu mannaaf",
+    "forStaff": "Loosaanootaaf",
+    "home": "CivicShield qara boora",
+    "mainNavigation": "Qara dooro",
+    "mobileNavigation": "Bilbilu dooro",
+    "closeMenu": "Dooro cufi",
+    "openMenu": "Dooro fani"
   },
   "pages": {
-    "notFound": "Page not found."
+    "notFound": "Booru hee'ubaa."
   },
   "metadata": {
-    "title": "CivicShield - Dilla City public-service reports",
-    "description": "Report public-service problems in Dilla City and follow them until they are fixed."
+    "title": "CivicShield - Dilla katami mannu oggimmu ripoortii",
+    "description": "Dilla katamaara mannu oggimmu hawwo odeessi, qajeelchamanno geeshsha hordofi."
   },
   "pageTitle": {
-    "default": "CivicShield - Dilla City public-service reports",
+    "default": "CivicShield - Dilla katami mannu oggimmu ripoortii",
     "withTitle": "{{title}} - CivicShield"
   },
   "status": {
-    "submitted": "Submitted",
-    "under_review": "Under review",
-    "incomplete": "Incomplete",
-    "duplicate": "Duplicate",
-    "verified": "Verified",
-    "assigned": "Assigned",
-    "in_progress": "In progress",
-    "resolution_submitted": "Resolution submitted",
-    "returned": "Returned for correction",
-    "resolved": "Resolved",
-    "closed": "Closed",
-    "rejected": "Rejected",
-    "reopened": "Reopened"
+    "submitted": "Soyameera",
+    "under_review": "La'amanni hee'ra",
+    "incomplete": "Wo'mubaa",
+    "duplicate": "Lame yanna",
+    "verified": "Buuxameera",
+    "assigned": "Gashshinoonni",
+    "in_progress": "Loosamanni hee'ra",
+    "resolution_submitted": "Qajeelchinu ragaa soyameera",
+    "returned": "Qajeelchaaf qolameera",
+    "resolved": "Qajeelchameera",
+    "closed": "Cufameera",
+    "rejected": "Gibameera",
+    "reopened": "Galte fanameera"
   }
 }

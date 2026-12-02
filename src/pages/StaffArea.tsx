@@ -28,7 +28,7 @@ const PROVIDER_FILTERS: Filter[] = [
 ];
 
 const AVATAR = ["bg-civic-soft text-civic-dark", "bg-info-soft text-info", "bg-signal-soft text-signal", "bg-alert-soft text-alert"];
-const sel = "rounded-full border border-line bg-white px-4 py-2 text-sm font-medium shadow-sm focus:border-civic";
+const sel = "rounded-full border border-line bg-surface px-4 py-2 text-sm font-medium shadow-sm focus:border-civic";
 
 export default function StaffReports() {
   const { t } = useTranslation("staff");
@@ -94,7 +94,7 @@ export default function StaffReports() {
               <span className={`mt-3 block text-xs ${selected ? "text-white/80" : "text-muted"}`}>{t(f.hint)}</span>
               <span
                 aria-hidden
-                className={`absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border ${selected ? "border-transparent bg-white text-civic-dark" : "border-line text-ink"}`}
+                className={`absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border ${selected ? "border-transparent bg-surface text-civic-dark" : "border-line text-ink"}`}
               >
                 <Icon name="arrowUpRight" className="h-4 w-4" />
               </span>
@@ -138,7 +138,7 @@ export default function StaffReports() {
             {filtering && (
               <button type="button" onClick={() => { setCategory("all"); setOrg("all"); }} className="link pb-2 text-sm">{t("Clear filters")}</button>
             )}
-            <div className="inline-flex rounded-full border border-line bg-white p-0.5" role="group" aria-label={t("Show reports as")}>
+            <div className="inline-flex rounded-full border border-line bg-surface p-0.5" role="group" aria-label={t("Show reports as")} >
               {(["list", "map"] as const).map((v) => (
                 <button
                   key={v}

@@ -33,7 +33,7 @@ export default function ChatWidget() {
   }
 
   return (
-    <section aria-label={t("Help chat")} className="fixed bottom-4 right-4 z-[1000] flex h-[32rem] max-h-[85vh] w-[22rem] max-w-[calc(100vw-2rem)] flex-col rounded-2xl border border-line bg-white shadow-xl">
+    <section aria-label={t("Help chat")} className="fixed bottom-4 right-4 z-[1000] flex h-[32rem] max-h-[85vh] w-[22rem] max-w-[calc(100vw-2rem)] flex-col rounded-2xl border border-line bg-surface shadow-xl">
       <header className="flex items-center justify-between rounded-t-2xl bg-civic px-4 py-3 text-white">
         <h2 className="font-semibold">{t("Help")}</h2>
         <button onClick={() => setOpen(false)} className="text-sm font-medium text-white underline">{t("Close")}</button>

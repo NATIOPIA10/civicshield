@@ -51,7 +51,7 @@ export default function Dashboard() {
   }, [reports, range, cat, org]);
   const stats = useMemo(() => (filtered ? computeStats(filtered) : null), [filtered]);
   const filtering = range !== "all" || cat !== "all" || org !== "all";
-  const sel = "rounded-full border border-line bg-white px-4 py-2 text-sm font-medium shadow-sm focus:border-civic";
+  const sel = "rounded-full border border-line bg-surface px-4 py-2 text-sm font-medium shadow-sm focus:border-civic";
 
   if (!session || session.role !== "admin") {
     return <p>{t("The dashboard is for city administrators.")} <Link className="link" to="/staff">{t("Sign in")}</Link></p>;

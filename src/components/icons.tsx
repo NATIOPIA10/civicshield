@@ -10,6 +10,7 @@ const PATHS = {
   check: ["M5 12.5 10 17.5 19 7"],
   checkCircle: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8.5 12.2 11 14.7l4.5-5"],
   arrow: ["M5 12h14", "M13 6l6 6-6 6"],
+  chevronDown: ["M6 9l6 6 6-6"],
   menu: ["M4 6h16", "M4 12h16", "M4 18h16"],
   close: ["M6 6l12 12", "M18 6 6 18"],
   search: ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "M20 20l-4-4"],
@@ -25,6 +26,8 @@ const PATHS = {
   logout: ["M10 4H5v16h5", "M15 8l4 4-4 4", "M9 12h10"],
   arrowUpRight: ["M7 17 17 7", "M8 7h9v9"],
   bell: ["M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15z", "M10 20a2 2 0 0 0 4 0"],
+  sun: ["M12 3v2", "M12 19v2", "M3 12h2", "M19 12h2", "M5.6 5.6l1.4 1.4", "M17 17l1.4 1.4", "M18.4 5.6L17 7", "M7 17l-1.4 1.4", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"],
+  moon: ["M20 15.2A8.5 8.5 0 0 1 8.8 4a8.5 8.5 0 1 0 11.2 11.2z"],
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -28,7 +28,7 @@ export default function ProgressSteps({ label }: { label: string }) {
             {i < STAGES.length - 1 && <span aria-hidden className={`absolute left-1/2 top-4 h-0.5 w-full ${i < current ? "bg-civic" : "bg-line"}`} />}
             <span
               className={`relative z-10 grid h-8 w-8 place-items-center rounded-full text-sm font-bold ${
-                done ? "bg-civic text-white" : active ? "border-2 border-civic bg-white text-civic ring-4 ring-civic-soft" : "border border-line bg-white text-muted"
+                done ? "bg-civic text-white" : active ? "border-2 border-civic bg-surface text-civic ring-4 ring-civic-soft" : "border border-line bg-surface text-muted"
               }`}
             >
               {done ? <Icon name="check" className="h-4 w-4" /> : i + 1}

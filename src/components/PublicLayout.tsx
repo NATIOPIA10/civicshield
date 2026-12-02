@@ -5,6 +5,7 @@ import { PAD } from "../layoutClasses";
 import { Icon, Logo } from "./icons";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { ThemeToggle } from "./ThemeToggle";
 
 const wrap = `w-full ${PAD}`;
 
@@ -19,11 +20,11 @@ export default function PublicLayout() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:font-semibold focus:shadow-lg">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-4 focus:py-2 focus:font-semibold focus:shadow-lg">
         {t("Skip to main content")}
       </a>
 
-      <header className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
         <div className={`${wrap} flex h-16 items-center justify-between gap-4`}>
           <Link to="/" className="flex items-center gap-2.5" aria-label={t("CivicShield home")}>
             <Logo />
@@ -33,34 +34,40 @@ export default function PublicLayout() {
             </span>
           </Link>
 
-          <nav aria-label={t("Main")} className="hidden items-center gap-1 md:flex">
-            <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
-            <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
-            <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
-            <Link to="/report" className="btn btn-primary btn-sm ml-2">{t("Report an issue")}</Link>
-            <LanguageSwitcher />
-          </nav>
+          <div className="flex items-center gap-2">
+            <nav aria-label={t("Main")} className="hidden items-center gap-1 md:flex">
+              <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
+              <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
+              <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
+              <Link to="/report" className="btn btn-primary btn-sm ml-2">{t("Report an issue")}</Link>
+            </nav>
 
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm md:hidden"
-            aria-expanded={open}
-            aria-controls="mobile-menu"
-            aria-label={open ? t("Close menu") : t("Open menu")}
-            onClick={() => setOpen((o) => !o)}
-          >
-            <Icon name={open ? "close" : "menu"} className="h-6 w-6" />
-          </button>
+            <LanguageSwitcher />
+            <span className="hidden md:block"><ThemeToggle /></span>
+
+            <div className="flex items-center gap-2 md:hidden">
+              <ThemeToggle />
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-expanded={open}
+                aria-controls="mobile-menu"
+                aria-label={open ? t("Close menu") : t("Open menu")}
+                onClick={() => setOpen((o) => !o)}
+              >
+                <Icon name={open ? "close" : "menu"} className="h-6 w-6" />
+              </button>
+            </div>
+          </div>
         </div>
 
         {open && (
-          <nav id="mobile-menu" aria-label={t("Main mobile")} className="border-t border-line bg-white md:hidden">
+          <nav id="mobile-menu" aria-label={t("Main mobile")} className="border-t border-line bg-surface md:hidden">
             <div className={`${wrap} grid gap-1 py-3`}>
               <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
               <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
               <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
               <Link to="/report" className="btn btn-primary mt-2">{t("Report an issue")}</Link>
-              <div className="mt-2"><LanguageSwitcher /></div>
             </div>
           </nav>
         )}
@@ -70,7 +77,7 @@ export default function PublicLayout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-line bg-white">
+      <footer className="border-t border-line bg-surface">
         <div className={`${wrap} grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]`}>
           <div>
             <div className="flex items-center gap-2.5">

@@ -23,7 +23,7 @@ export function PillBars({ data }: { data: { label: string; count: number }[] })
         return (
           <li key={d.label} className="flex min-w-0 flex-1 flex-col items-center">
             <div className="flex h-44 w-full flex-col items-center justify-end gap-1.5">
-              <span className={isPeak ? "rounded-full bg-white px-2 py-0.5 text-xs font-bold shadow ring-1 ring-line" : "text-xs font-medium text-muted"} aria-hidden>{d.count}</span>
+              <span className={isPeak ? "rounded-full bg-surface px-2 py-0.5 text-xs font-bold shadow ring-1 ring-line" : "text-xs font-medium text-muted"} aria-hidden>{d.count}</span>
               <span className={`block w-full max-w-14 rounded-full ${tone}`} style={{ height }} aria-hidden />
             </div>
             <span className="mt-2 text-xs text-muted" aria-hidden>{d.label}</span>
