@@ -87,7 +87,7 @@ describe("staff flow", () => {
     await user.selectOptions(await screen.findByLabelText("Assign to organization"), "electric");
     await user.click(screen.getByRole("button", { name: "Assign report" }));
     expect(await screen.findByRole("heading", { name: "Assigned" })).toBeInTheDocument();
-    expect(screen.getByText(/Assigned to: Electric utility/)).toBeInTheDocument();
+    expect(screen.getByText("Assigned to").nextElementSibling).toHaveTextContent("Electric utility (sample)");
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     first.unmount();
 
@@ -122,7 +122,7 @@ describe("staff flow", () => {
     await staffAction(admin, reportId, { type: "approve" });
     await user.click(screen.getByRole("button", { name: "Show progress" }));
     expect(await screen.findByRole("heading", { name: "Resolved" })).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Rating 5" }));
+    await user.click(screen.getByRole("radio", { name: "5" }));
     await user.click(screen.getByRole("button", { name: "Send feedback" }));
     expect(await screen.findByText(/Feedback received/)).toBeInTheDocument();
   });
@@ -751,7 +751,7 @@ describe("category and reassignment", () => {
 
     expect(await screen.findByRole("heading", { name: "Under review" })).toBeInTheDocument();
     expect(screen.getByText("Taken back to review: Electric utility (sample) does not handle Water supply. Assign an organization that handles it.")).toBeInTheDocument();
-    expect(screen.getByText("Assigned to: Not assigned")).toBeInTheDocument();
+    expect(screen.getByText("Assigned to").nextElementSibling).toHaveTextContent("Not assigned");
     // the old provider no longer has it, and the administrator can only pick a water organization
     const { listStaffReports } = await import("../api/client");
     expect((await listStaffReports(electric)).map((r) => r.id)).not.toContain(reportId);
@@ -1271,5 +1271,309 @@ describe("staff accounts page like the dashboard", () => {
     await signIn(user, "provider_water", "provider12345");
     expect(await screen.findByText(/This page is for city administrators/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument();
+  });
+});
+
+describe("report details page like the dashboard", () => {
+  const admin = { role: "admin" as const, name: "Admin" };
+  const electric = { role: "provider" as const, orgId: "electric", name: "Electric" };
+  const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  async function openReport(user: ReturnType<typeof userEvent.setup>, id: string, login: [string, string] = ["admin", "admin12345"]) {
+    open("/staff");
+    await signIn(user, login[0], login[1]);
+    await user.click(await screen.findByRole("link", { name: id }));
+    await screen.findByText("Progress");
+  }
+  const card = (label: string) => screen.getByText(label, { selector: "dt" }).closest("div")!;
+  const step = (name: string) => within(screen.getByRole("list", { name: "Report progress" })).getByText(new RegExp(`^${name}`));
+
+  async function working() {
+    const r = await newReport("electricity");
+    await staffAction(admin, r.reportId, { type: "start_review" });
+    await staffAction(admin, r.reportId, { type: "assign", orgId: "electric" });
+    return r;
+  }
+
+  it("shows four summary cards at the top", async () => {
+    const user = userEvent.setup();
+    const { reportId } = await working();
+    await staffAction(electric, reportId, { type: "start_work" });
+    await openReport(user, reportId);
+
+    const category = card("Category");
+    expect(category).toHaveTextContent("Electricity");
+    expect(category).toHaveTextContent("As chosen by the reporter");
+    expect(category.className).toContain("card-hero"); // the highlighted card
+    expect(card("Assigned to")).toHaveTextContent("Electric utility (sample)");
+    expect(card("Assigned to")).toHaveTextContent("Handles Electricity");
+    expect(card("Reported")).toHaveTextContent("Today");
+    expect(card("Open for")).toHaveTextContent("Under 1 day");
+    expect(card("Open for")).toHaveTextContent("Since it was reported");
+  });
+
+  it("says when the category was corrected, and shows the time to close for a closed report", async () => {
+    const user = userEvent.setup();
+    const { reportId } = await newReport("electricity");
+    await staffAction(admin, reportId, { type: "change_category", category: "water", reason: "Pipe burst, not electrical" });
+    await openReport(user, reportId);
+    expect(card("Category")).toHaveTextContent("Water supply");
+    expect(card("Category")).toHaveTextContent("Corrected by the city administration");
+    expect(card("Assigned to")).toHaveTextContent("Not assigned");
+    expect(card("Assigned to")).toHaveTextContent("Waiting for an organization");
+  });
+
+  it("shows the time to close once a report is closed", async () => {
+    const user = userEvent.setup();
+    const { reportId } = await working();
+    await staffAction(electric, reportId, { type: "start_work" });
+    await staffAction(electric, reportId, { type: "submit_resolution", summary: "Replaced the broken light." });
+    await staffAction(admin, reportId, { type: "approve" });
+    await openReport(user, reportId);
+    expect(card("Time to close")).toHaveTextContent("From sent to closed");
+    expect(screen.queryByText("Open for", { selector: "dt" })).not.toBeInTheDocument();
+  });
+
+  it("draws the progress tracker for each stage", async () => {
+    const user = userEvent.setup();
+    const { reportId } = await working();
+    await openReport(user, reportId);
+    expect(step("Submitted")).toHaveTextContent("(completed)");
+    expect(step("Under review")).toHaveTextContent("(completed)");
+    expect(step("Assigned")).toHaveTextContent("(current step)");
+    expect(step("In progress")).toHaveTextContent("(not reached yet)");
+    expect(step("Closed")).toHaveTextContent("(not reached yet)");
+  });
+
+  it("keeps a returned report on the In progress step, and completes every step when closed", async () => {
+    const user = userEvent.setup();
+    const { reportId } = await working();
+    await staffAction(electric, reportId, { type: "start_work" });
+    await staffAction(electric, reportId, { type: "submit_resolution", summary: "Replaced the broken light." });
+    await staffAction(admin, reportId, { type: "return", reason: "Photo is unclear" });
+    const view = open("/staff");
+    await signIn(user, "admin", "admin12345");
+    await user.click(await screen.findByRole("link", { name: reportId }));
+    await screen.findByRole("heading", { name: "Returned for correction" });
+    expect(step("In progress")).toHaveTextContent("(current step)");
+    expect(step("Resolution submitted")).toHaveTextContent("(not reached yet)");
+    view.unmount();
+
+    await staffAction(electric, reportId, { type: "submit_resolution", summary: "Replaced the bulb, new photo attached." });
+    await staffAction(admin, reportId, { type: "approve" });
+    open("/staff");
+    await user.click(await screen.findByRole("link", { name: reportId }));
+    await screen.findByRole("heading", { name: "Closed" });
+    for (const name of ["Submitted", "Under review", "Assigned", "In progress", "Resolution submitted", "Closed"]) {
+      expect(step(name)).toHaveTextContent("(completed)");
+    }
+  });
+
+  it("has no stepper for a report that ended without work", async () => {
+    const user = userEvent.setup();
+    const { reportId } = await newReport();
+    await staffAction(admin, reportId, { type: "start_review" });
+    await staffAction(admin, reportId, { type: "mark_duplicate" });
+    await openReport(user, reportId);
+    expect(screen.queryByRole("list", { name: "Report progress" })).not.toBeInTheDocument();
+    expect(screen.getByText(/ended without work being done/)).toBeInTheDocument();
+  });
+
+  it("gives an administrator every card, and the resolution card once a result is submitted", async () => {
+    const user = userEvent.setup();
+    const r = await submitReport({ category: "electricity", description: "The street light has been broken for a week.", area: "Market road", lat: 6.4089, lng: 38.31, photoData: pixel, photoName: "light.png" });
+    await staffAction(admin, r.reportId, { type: "start_review" });
+    await staffAction(admin, r.reportId, { type: "assign", orgId: "electric" });
+    await staffAction(electric, r.reportId, { type: "start_work" });
+    await staffAction(electric, r.reportId, { type: "submit_resolution", summary: "Replaced the broken light.", evidenceName: "after.png", evidenceData: pixel });
+    await openReport(user, r.reportId);
+
+    for (const title of ["Report details", "Location", "Resolution from provider", "History", "Internal notes", "Actions", "Public visibility", "Internal note"]) {
+      expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    }
+    expect(screen.getByText("Replaced the broken light.")).toBeInTheDocument();
+    expect(screen.getByAltText("Evidence photo from the provider")).toBeInTheDocument();
+    expect(screen.getByAltText("Photo from the citizen")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve and close" })).toBeInTheDocument();
+  });
+
+  it("gives a provider the actions and notes, but not the administrator cards", async () => {
+    const user = userEvent.setup();
+    const { reportId } = await working();
+    await openReport(user, reportId, ["provider_electric", "provider12345"]);
+    for (const title of ["Report details", "Location", "History", "Internal notes", "Actions", "Internal note"]) {
+      expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("heading", { name: "Category and organization" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Public visibility" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Resolution from provider" })).not.toBeInTheDocument(); // nothing submitted yet
+  });
+
+  it("lists the history in order and keeps internal notes together", async () => {
+    const user = userEvent.setup();
+    const { reportId } = await working();
+    await staffAction(admin, reportId, { type: "note", text: "Neighbours say it flickered for days" });
+    await openReport(user, reportId);
+    const history = screen.getByRole("heading", { name: "History" }).closest("section")!;
+    const labels = within(history).getAllByRole("listitem").map((li) => li.textContent);
+    expect(labels.map((l) => l!.replace(/\d.*$/, "").trim())).toEqual(["Submitted", "Under review", "Assigned"]);
+    const notes = screen.getByRole("heading", { name: "Internal notes" }).closest("section")!;
+    expect(within(notes).getByText("Neighbours say it flickered for days")).toBeInTheDocument();
+    expect(within(notes).getByText("Never shown to citizens.")).toBeInTheDocument();
+  });
+});
+
+describe("public website like the reference design", () => {
+  const admin = { role: "admin" as const, name: "Admin" };
+  const provider = { role: "provider" as const, orgId: "water", name: "Water" };
+
+  async function solvedIssue() {
+    localStorage.setItem("civicshield.mock.reports.v1", "[]");
+    const r = await submitReport({ category: "water", description: "A pipe is leaking badly near the school.", area: "School road" });
+    await staffAction(admin, r.reportId, { type: "start_review" });
+    await staffAction(admin, r.reportId, { type: "assign", orgId: "water" });
+    await staffAction(provider, r.reportId, { type: "start_work" });
+    await staffAction(provider, r.reportId, { type: "submit_resolution", summary: "Replaced the burst pipe section." });
+    await staffAction(admin, r.reportId, { type: "approve" });
+    return r;
+  }
+
+  it("has a slim top bar with the three promises and a staff sign-in link", () => {
+    open("/");
+    for (const text of ["No account needed", "Every step is recorded", "Closed only after checking"]) {
+      expect(screen.getAllByText(text)).toHaveLength(1); // moved from the hero, not repeated
+    }
+    const staff = screen.getAllByRole("link", { name: "Staff sign in" });
+    expect(staff.some((l) => l.getAttribute("href") === "/staff")).toBe(true);
+    expect(within(screen.getByRole("banner")).queryByRole("link", { name: "Staff sign in" })).not.toBeInTheDocument(); // it lives in the bar above the header
+  });
+
+  it("has a header with the main links, an underlined current page, and a green button", () => {
+    open("/issues");
+    const nav = within(screen.getByRole("banner")).getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(within(nav).getByRole("link", { name: "How it works" })).toHaveAttribute("href", "/#how-it-works");
+    expect(within(nav).getByRole("link", { name: "Categories" })).toHaveAttribute("href", "/#categories");
+    expect(within(nav).getByRole("link", { name: "Track a report" })).toHaveAttribute("href", "/track");
+    const current = within(nav).getByRole("link", { name: "Public issues" });
+    expect(current).toHaveAttribute("aria-current", "page");
+    expect(current.className).toContain("after:bg-civic"); // the green underline
+    expect(within(nav).getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
+    expect(within(screen.getByRole("banner")).getByRole("link", { name: /^Report an issue/ })).toHaveAttribute("href", "/report");
+  });
+
+  it("scrolls to a section when the link has a #", () => {
+    const scrollIntoView = vi.fn();
+    const original = window.HTMLElement.prototype.scrollIntoView;
+    window.HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+      open("/#how-it-works");
+      expect(scrollIntoView).toHaveBeenCalled();
+      expect(document.getElementById("how-it-works")).toBeInTheDocument();
+      expect(document.getElementById("categories")).toBeInTheDocument();
+    } finally {
+      window.HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("keeps all the home page content, in the new order", () => {
+    open("/");
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1).toHaveTextContent("Report a public-service problem and follow it until it is fixed.");
+    expect(within(h1).getByText("until it is fixed.")).toBeInTheDocument(); // the highlighted ending
+    expect(screen.getByText(/Electricity, water, telecom or road problems: tell us once/)).toBeInTheDocument();
+    expect(screen.getByText("Dilla City public services", { selector: ".pill" })).toBeInTheDocument();
+
+    // the floating tracking card
+    expect(screen.getByRole("heading", { name: "Already reported something?" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Report ID")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Track report" })).toBeInTheDocument();
+
+    // the headings come in the order of the reference: actions, categories, how it works
+    const order = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(order.indexOf("What would you like to do?")).toBeLessThan(order.indexOf("What can you report?"));
+    expect(order.indexOf("What can you report?")).toBeLessThan(order.indexOf("How it works"));
+    expect(order.indexOf("How it works")).toBeLessThan(order.indexOf("Report a problem"));
+  });
+
+  it("shows the three actions, four category cards and three steps", () => {
+    open("/");
+    const actions = screen.getByRole("heading", { name: "What would you like to do?" }).closest("section")!;
+    expect(within(actions).getByRole("link", { name: /Report a problem/ })).toHaveAttribute("href", "/report");
+    expect(within(actions).getByRole("link", { name: /Track my report/ })).toHaveAttribute("href", "/track");
+    expect(within(actions).getByRole("link", { name: /See what has been fixed/ })).toHaveAttribute("href", "/issues");
+
+    const categories = screen.getByRole("heading", { name: "What can you report?" }).closest("section")!;
+    const cards = within(categories).getAllByRole("link");
+    expect(cards).toHaveLength(4);
+    expect(within(categories).getByRole("link", { name: /Water supply/ })).toHaveAttribute("href", "/report?category=water");
+    expect(within(categories).getAllByText("Report this")).toHaveLength(4);
+
+    const how = screen.getByRole("heading", { name: "How it works" }).closest("section")!;
+    for (const step of ["You report it", "We review and assign", "It is fixed and checked"]) {
+      expect(within(how).getByRole("heading", { name: step })).toBeInTheDocument();
+    }
+    expect(within(how).getByText("Step 3")).toBeInTheDocument();
+    expect(within(how).getByRole("link", { name: /Report an issue/ })).toHaveAttribute("href", "/report");
+  });
+
+  it("shows the public figures on a dark band and the solved issues as cards", async () => {
+    await solvedIssue();
+    open("/");
+    const band = (await screen.findByRole("heading", { name: "Reported and solved in Dilla" })).closest("section")!;
+    expect(band.className).toContain("card-dark");
+    const stat = (label: string) => within(band).getByText(label, { selector: "dt" }).nextElementSibling;
+    expect(stat("Reported")).toHaveTextContent("1");
+    expect(stat("Solved")).toHaveTextContent("1");
+    expect(within(band).getByRole("link", { name: "See all public issues" })).toHaveAttribute("href", "/issues");
+
+    const solved = screen.getByRole("heading", { name: "Recently solved" }).closest("section")!;
+    expect(within(solved).getByText("School road")).toBeInTheDocument();
+    expect(within(solved).getByText("Replaced the burst pipe section.")).toBeInTheDocument();
+  });
+
+  it("hides the statistics and solved sections when nothing has been published", async () => {
+    localStorage.setItem("civicshield.mock.reports.v1", "[]");
+    open("/");
+    await screen.findByRole("heading", { name: "What can you report?" });
+    await new Promise((r) => setTimeout(r, 400)); // let the public list load
+    expect(screen.queryByRole("heading", { name: "Reported and solved in Dilla" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Recently solved" })).not.toBeInTheDocument();
+  });
+
+  it("ends with a call to action and a four-column footer", () => {
+    open("/");
+    const cta = screen.getByRole("heading", { name: "Report a problem" }).closest("section")!;
+    expect(within(cta).getByRole("link", { name: /Report an issue/ })).toHaveAttribute("href", "/report");
+
+    const footer = screen.getByRole("contentinfo");
+    expect(within(footer).getByRole("navigation", { name: "For citizens" })).toBeInTheDocument();
+    expect(within(footer).getByRole("navigation", { name: "For staff" })).toBeInTheDocument();
+    expect(within(footer).getByText("CivicShield")).toBeInTheDocument();
+    expect(within(footer).getByText(/One traceable record for every public-service problem/)).toBeInTheDocument();
+    expect(within(footer).getByText(/final-year project prototype/)).toBeInTheDocument();
+    const reportLinks = within(footer).getAllByRole("link", { name: "Report an issue" }); // in the citizens list and in the call-to-action column
+    expect(reportLinks).toHaveLength(2);
+    for (const link of reportLinks) expect(link).toHaveAttribute("href", "/report");
+  });
+
+  it("puts every link in the phone menu, including staff sign-in", async () => {
+    const user = userEvent.setup();
+    open("/");
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+    const menu = screen.getByRole("navigation", { name: "Main mobile" });
+    for (const name of ["Home", "How it works", "Categories", "Public issues", "Track a report", "Staff sign in", "Report an issue"]) {
+      expect(within(menu).getByRole("link", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("gives the other public pages the same header and footer", () => {
+    for (const path of ["/report", "/track", "/issues"]) {
+      const view = open(path);
+      expect(screen.getByRole("banner")).toBeInTheDocument();
+      expect(screen.getByRole("contentinfo")).toBeInTheDocument();
+      expect(screen.getByRole("main")).toBeInTheDocument();
+      view.unmount();
+    }
   });
 });

@@ -7,14 +7,12 @@ import { Alert, AVATAR_TONES, PageHeader } from "../components/ui";
 import { StaffUser } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
-import { useTranslation } from "react-i18next";
 
 type RoleFilter = "all" | "admin" | "provider";
 const ROLE_LABEL = { admin: "City administrator", provider: "Service provider" } as const;
 
 export default function UsersPage() {
-  const { t } = useTranslation("staff");
-  usePageTitle(t("Staff accounts"));
+  usePageTitle("Staff accounts");
   const session = getSession();
   const { orgs, orgName, loaded } = useOrganizations();
   const [users, setUsers] = useState<StaffUser[] | null>(null);
@@ -28,7 +26,7 @@ export default function UsersPage() {
   useEffect(load, []);
 
   if (!session || session.role !== "admin") {
-    return <p>{t("This page is for city administrators.")} <Link className="link" to="/staff">{t("Sign in")}</Link></p>;
+    return <p>This page is for city administrators. <Link className="link" to="/staff">Sign in</Link></p>;
   }
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -38,7 +36,7 @@ export default function UsersPage() {
     const res = await createStaffUser({ ...form, orgId: form.role === "provider" ? form.orgId : undefined });
     if ("role" in res && typeof res.role === "string" && "id" in res) {
       setErrors({});
-      setOk(t("Account {{username}} created.", { username: res.username }));
+      setOk(`Account ${res.username} created.`);
       setForm({ name: "", username: "", password: "", role: "provider", orgId: "" });
       setShowPassword(false);
       load();
@@ -53,23 +51,23 @@ export default function UsersPage() {
   const providers = list.filter((u) => u.role === "provider");
   const withoutTeam = orgs.filter((o) => !providers.some((u) => u.orgId === o.id));
   const shown = filter === "all" ? list : list.filter((u) => u.role === filter);
-  const err = (k: string) => (errors[k] ? <p role="alert" className="mt-1 text-sm font-medium text-alert">{t(errors[k])}</p> : null);
+  const err = (k: string) => (errors[k] ? <p role="alert" className="mt-1 text-sm font-medium text-alert">{errors[k]}</p> : null);
   const chip = (active: boolean) =>
     `rounded-full px-4 py-2 text-sm font-semibold transition-colors ${active ? "bg-civic text-white" : "text-muted hover:bg-civic-soft hover:text-civic-dark"}`;
 
   return (
     <div>
-      <PageHeader title={t("Staff accounts")} subtitle={t("City administrators and service-provider representatives.")} />
+      <PageHeader title="Staff accounts" subtitle="City administrators and service-provider representatives." />
 
       {ready && (
         <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard hero label={t("Total accounts")} value={String(list.length)} hint={t("Everyone who can sign in")} />
-          <StatCard label={t("City administrators")} value={String(admins.length)} hint={t("Review, assign and close reports")} />
-          <StatCard label={t("Service providers")} value={String(providers.length)} hint={t("Do the work and report back")} />
+          <StatCard hero label="Total accounts" value={String(list.length)} hint="Everyone who can sign in" />
+          <StatCard label="City administrators" value={String(admins.length)} hint="Review, assign and close reports" />
+          <StatCard label="Service providers" value={String(providers.length)} hint="Do the work and report back" />
           <StatCard
-            label={t("Organizations with a team")}
+            label="Organizations with a team"
             value={`${orgs.length - withoutTeam.length} of ${orgs.length}`}
-            hint={t(withoutTeam.length === 0 ? "Every organization has a provider account" : "Some have no one to work on reports")}
+            hint={withoutTeam.length === 0 ? "Every organization has a provider account" : "Some have no one to work on reports"}
           />
         </dl>
       )}
@@ -77,10 +75,7 @@ export default function UsersPage() {
       {ready && withoutTeam.length > 0 && (
         <div className="mt-6">
           <Alert tone="info" role="status">
-            {t("No provider account yet for: {{organizations}}. Reports assigned to {{them}} cannot be worked on until you add one.", {
-              organizations: withoutTeam.map((o) => t(o.name)).join("; "),
-              them: t(withoutTeam.length > 1 ? "them" : "it"),
-            })}
+            No provider account yet for: {withoutTeam.map((o) => o.name).join("; ")}. Reports assigned to {withoutTeam.length > 1 ? "them" : "it"} cannot be worked on until you add one.
           </Alert>
         </div>
       )}
@@ -88,18 +83,18 @@ export default function UsersPage() {
       <div className="mt-6 grid gap-6 xl:grid-cols-12 xl:items-start">
         <section className="xl:col-span-8" aria-labelledby="accounts-heading">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 id="accounts-heading" className="text-base font-semibold">{t("All accounts")}</h2>
+            <h2 id="accounts-heading" className="text-base font-semibold">All accounts</h2>
             {ready && (
-              <div className="inline-flex flex-wrap gap-1 rounded-full border border-line bg-white p-1" role="group" aria-label={t("Show accounts")}>
-                <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")} className={chip(filter === "all")}>{t("All ({{count}})", { count: list.length })}</button>
-                <button type="button" aria-pressed={filter === "admin"} onClick={() => setFilter("admin")} className={chip(filter === "admin")}>{t("Administrators ({{count}})", { count: admins.length })}</button>
-                <button type="button" aria-pressed={filter === "provider"} onClick={() => setFilter("provider")} className={chip(filter === "provider")}>{t("Providers ({{count}})", { count: providers.length })}</button>
+              <div className="inline-flex flex-wrap gap-1 rounded-full border border-line bg-white p-1" role="group" aria-label="Show accounts">
+                <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")} className={chip(filter === "all")}>All ({list.length})</button>
+                <button type="button" aria-pressed={filter === "admin"} onClick={() => setFilter("admin")} className={chip(filter === "admin")}>Administrators ({admins.length})</button>
+                <button type="button" aria-pressed={filter === "provider"} onClick={() => setFilter("provider")} className={chip(filter === "provider")}>Providers ({providers.length})</button>
               </div>
             )}
           </div>
 
           {!ready ? (
-            <p className="text-muted">{t("Loading...")}</p>
+            <p className="text-muted">Loading...</p>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {shown.map((u) => {
@@ -112,11 +107,11 @@ export default function UsersPage() {
                         <h3 className="truncate font-semibold">{u.name}</h3>
                         <p className="truncate font-mono text-sm text-muted">{u.username}</p>
                       </div>
-                      <span className={`pill shrink-0 ${u.role === "admin" ? "bg-civic-soft text-civic-dark" : "bg-info-soft text-info"}`}>{t(ROLE_LABEL[u.role])}</span>
+                      <span className={`pill shrink-0 ${u.role === "admin" ? "bg-civic-soft text-civic-dark" : "bg-info-soft text-info"}`}>{ROLE_LABEL[u.role]}</span>
                     </div>
                     <p className="mt-4 flex items-center gap-2 border-t border-line pt-3 text-sm text-muted">
                       <Icon name="building" className="h-4 w-4 shrink-0 text-civic" />
-                      <span className="truncate">{u.role === "admin" ? t("All organizations") : t(orgName(u.orgId) ?? u.orgId ?? "")}</span>
+                      <span className="truncate">{u.role === "admin" ? "All organizations" : orgName(u.orgId) ?? u.orgId}</span>
                     </p>
                   </article>
                 );
@@ -126,51 +121,51 @@ export default function UsersPage() {
         </section>
 
         <form onSubmit={add} noValidate className="card rounded-2xl p-6 xl:col-span-4">
-          <h2 className="text-base font-semibold">{t("Add an account")}</h2>
-          <p className="mt-1 text-sm text-muted">{t("Give the person their username and password. They can sign in right away.")}</p>
+          <h2 className="text-base font-semibold">Add an account</h2>
+          <p className="mt-1 text-sm text-muted">Give the person their username and password. They can sign in right away.</p>
 
-          <label htmlFor="n" className="mt-5 block text-sm font-semibold">{t("Full name")}</label>
+          <label htmlFor="n" className="mt-5 block text-sm font-semibold">Full name</label>
           <input id="n" value={form.name} onChange={(e) => set("name", e.target.value)} className="input mt-1" />
           {err("name")}
 
-          <label htmlFor="un" className="mt-4 block text-sm font-semibold">{t("Username")}</label>
+          <label htmlFor="un" className="mt-4 block text-sm font-semibold">Username</label>
           <input id="un" value={form.username} onChange={(e) => set("username", e.target.value)} autoComplete="off" className="input mt-1" />
           {err("username")}
 
-          <label htmlFor="pw" className="mt-4 block text-sm font-semibold">{t("Password (at least 8 characters)")}</label>
+          <label htmlFor="pw" className="mt-4 block text-sm font-semibold">Password (at least 8 characters)</label>
           <div className="relative mt-1">
             <input id="pw" type={showPassword ? "text" : "password"} value={form.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" className="input pr-16" />
             <button
               type="button"
-              aria-label={t(showPassword ? "Hide password" : "Show password")}
+              aria-label={showPassword ? "Hide password" : "Show password"}
               onClick={() => setShowPassword((v) => !v)}
               className="link absolute right-3 top-1/2 -translate-y-1/2 text-sm"
             >
-              {t(showPassword ? "Hide" : "Show")}
+              {showPassword ? "Hide" : "Show"}
             </button>
           </div>
           {err("password")}
 
-          <label htmlFor="role" className="mt-4 block text-sm font-semibold">{t("Role")}</label>
+          <label htmlFor="role" className="mt-4 block text-sm font-semibold">Role</label>
           <select id="role" value={form.role} onChange={(e) => set("role", e.target.value)} className="input mt-1">
-            <option value="provider">{t("Service-provider representative")}</option>
-            <option value="admin">{t("City administrator")}</option>
+            <option value="provider">Service-provider representative</option>
+            <option value="admin">City administrator</option>
           </select>
 
           {form.role === "provider" && (
             <>
-              <label htmlFor="org" className="mt-4 block text-sm font-semibold">{t("Organization")}</label>
+              <label htmlFor="org" className="mt-4 block text-sm font-semibold">Organization</label>
               <select id="org" value={form.orgId} onChange={(e) => set("orgId", e.target.value)} className="input mt-1">
-                <option value="">{t("Choose...")}</option>
-                {orgs.map((o) => <option key={o.id} value={o.id}>{t(o.name)}</option>)}
+                <option value="">Choose...</option>
+                {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </select>
               {err("orgId")}
             </>
           )}
 
           {ok && <div className="mt-4"><Alert tone="success" role="status">{ok}</Alert></div>}
-          <button className="btn btn-primary mt-5 w-full">{t("Create account")}</button>
-          <p className="mt-3 text-xs text-muted">{t("In this prototype, accounts and passwords stay in your browser only.")}</p>
+          <button className="btn btn-primary mt-5 w-full">Create account</button>
+          <p className="mt-3 text-xs text-muted">In this prototype, accounts and passwords stay in your browser only.</p>
         </form>
       </div>
     </div>

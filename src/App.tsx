@@ -1,5 +1,4 @@
 import { Route, Routes } from "react-router-dom";
-import { useTranslation } from "react-i18next";
 import PublicLayout, { Contained } from "./components/PublicLayout";
 import StaffLayout from "./components/StaffLayout";
 import Dashboard from "./pages/Dashboard";
@@ -13,8 +12,6 @@ import TrackReport from "./pages/TrackReport";
 import UsersPage from "./pages/UsersPage";
 
 export default function App() {
-  const { t } = useTranslation();
-
   return (
     <Routes>
       <Route element={<PublicLayout />}>
@@ -23,7 +20,7 @@ export default function App() {
           <Route path="issues" element={<PublicIssues />} />
           <Route path="report" element={<ReportForm />} />
           <Route path="track" element={<TrackReport />} />
-          <Route path="*" element={<p className="py-16">{t("pages.notFound")}</p>} />
+          <Route path="*" element={<p className="py-16">Page not found.</p>} />
         </Route>
       </Route>
 

@@ -20,6 +20,8 @@
   --color-panel: #f5f8f6;
   --color-civic-mid: #3f9b78;
   --color-civic-light: #9bd0b9;
+  --color-civic-bright: #178060;
+  --color-cream: #f6f3ec;
 }
 
 html { scroll-behavior: smooth; }
@@ -62,6 +64,13 @@ body {
       #0a3d33;
   }
   .hatch { background: repeating-linear-gradient(135deg, #bfd2c9 0 2px, transparent 2px 7px); }
+
+  /*
+   * Optional photos for the public home page. Put hero.jpg and mission.jpg in the project's public/ folder and they
+   * appear behind the illustrations. If the files are missing, the green illustration is shown on its own.
+   */
+  .hero-photo { background: url("/hero.jpg") center / cover no-repeat; }
+  .mission-photo { background: url("/mission.jpg") center / cover no-repeat; }
 
   /*
    * Staff sidebar: the active item is a tab in the same colour as the page, so the sidebar and the page look joined.

@@ -3,11 +3,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import { getSession, listStaffReports } from "../api/client";
 import { CATEGORY_ICON, Icon } from "../components/icons";
 import ReportMap from "../components/ReportMap";
-import { PageHeader } from "../components/ui";
-import { CATEGORIES, CategoryId, Report, STATUS_LABEL, Status } from "../types";
+import { PageHeader, StatusPill } from "../components/ui";
+import { CATEGORIES, CategoryId, Report, Status } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
-import { useTranslation } from "react-i18next";
 
 interface Filter { key: string; label: string; hint: string; statuses: Status[] | null; attention?: boolean }
 
@@ -31,8 +30,7 @@ const AVATAR = ["bg-civic-soft text-civic-dark", "bg-info-soft text-info", "bg-s
 const sel = "rounded-full border border-line bg-white px-4 py-2 text-sm font-medium shadow-sm focus:border-civic";
 
 export default function StaffReports() {
-  const { t } = useTranslation("staff");
-  usePageTitle(t("Reports"));
+  usePageTitle("Reports");
   const [session] = useState(getSession);
   const [reports, setReports] = useState<Report[] | null>(null);
   const [params] = useSearchParams();
@@ -67,13 +65,13 @@ export default function StaffReports() {
   return (
     <div>
       <PageHeader
-        title={admin ? t("All reports") : t("Reports assigned to you")}
+        title={admin ? "All reports" : "Reports assigned to you"}
         subtitle={admin
-          ? t("Review new reports, assign them to an organization, and close them once the evidence is checked.")
-          : t("Reports given to your organization. Start the work, then submit what you did with a photo.")}
+          ? "Review new reports, assign them to an organization, and close them once the evidence is checked."
+          : "Reports given to your organization. Start the work, then submit what you did with a photo."}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" role="group" aria-label={t("Show reports")}>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" role="group" aria-label="Show reports">
         {filters.map((f) => {
           const n = reports === null ? null : countOf(f);
           const selected = f.key === active.key;
@@ -87,11 +85,11 @@ export default function StaffReports() {
               className={`relative rounded-2xl p-5 text-left transition-shadow hover:shadow-md ${selected ? "card-hero text-white shadow-md" : "card"}`}
             >
               <span className="block pr-10 text-base font-semibold">
-                {t(f.label)}
+                {f.label}
                 {needsAction && !selected && <span aria-hidden className="ml-2 inline-block h-2 w-2 rounded-full bg-signal align-middle" />}
               </span>
               <span className="mt-4 block text-5xl font-bold tracking-tight">{n ?? "–"}</span>
-              <span className={`mt-3 block text-xs ${selected ? "text-white/80" : "text-muted"}`}>{t(f.hint)}</span>
+              <span className={`mt-3 block text-xs ${selected ? "text-white/80" : "text-muted"}`}>{f.hint}</span>
               <span
                 aria-hidden
                 className={`absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border ${selected ? "border-transparent bg-white text-civic-dark" : "border-line text-ink"}`}
@@ -105,40 +103,40 @@ export default function StaffReports() {
 
       {q && (
         <p className="mt-6 text-sm text-muted" aria-live="polite">
-          {t("Showing reports that match “{{query}}”.", { query: q })} <Link to="/staff" className="link">{t("Clear search")}</Link>
+          Showing reports that match “{q}”. <Link to="/staff" className="link">Clear search</Link>
         </p>
       )}
 
       <section className="card mt-6 overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 p-5">
           <div>
-            <h2 className="text-base font-semibold">{t("Report list")}</h2>
+            <h2 className="text-base font-semibold">Report list</h2>
             <p className="mt-0.5 text-sm text-muted" aria-live="polite">
-              {reports === null ? t("Loading...") : `${t(rows.length === 1 ? "{{count}} report" : "{{count}} reports", { count: rows.length })} · ${t(active.label)}`}
+              {reports === null ? "Loading..." : `${rows.length} ${rows.length === 1 ? "report" : "reports"} · ${active.label}`}
             </p>
           </div>
 
           <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
             <div>
-              <label htmlFor="l-cat" className="mb-1 block text-xs font-semibold text-muted">{t("Category")}</label>
+              <label htmlFor="l-cat" className="mb-1 block text-xs font-semibold text-muted">Category</label>
               <select id="l-cat" value={category} onChange={(e) => setCategory(e.target.value as CategoryId | "all")} className={sel}>
-                <option value="all">{t("All categories")}</option>
-                {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{t(c.label)}</option>)}
+                <option value="all">All categories</option>
+                {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             </div>
             {admin && (
               <div>
-                <label htmlFor="l-org" className="mb-1 block text-xs font-semibold text-muted">{t("Organization")}</label>
+                <label htmlFor="l-org" className="mb-1 block text-xs font-semibold text-muted">Organization</label>
                 <select id="l-org" value={org} onChange={(e) => setOrg(e.target.value)} className={sel}>
-                  <option value="all">{t("All organizations")}</option>
-                  {orgs.map((o) => <option key={o.id} value={o.id}>{t(o.name)}</option>)}
+                  <option value="all">All organizations</option>
+                  {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                 </select>
               </div>
             )}
             {filtering && (
-              <button type="button" onClick={() => { setCategory("all"); setOrg("all"); }} className="link pb-2 text-sm">{t("Clear filters")}</button>
+              <button type="button" onClick={() => { setCategory("all"); setOrg("all"); }} className="link pb-2 text-sm">Clear filters</button>
             )}
-            <div className="inline-flex rounded-full border border-line bg-white p-0.5" role="group" aria-label={t("Show reports as")}>
+            <div className="inline-flex rounded-full border border-line bg-white p-0.5" role="group" aria-label="Show reports as">
               {(["list", "map"] as const).map((v) => (
                 <button
                   key={v}
@@ -146,7 +144,7 @@ export default function StaffReports() {
                   onClick={() => setView(v)}
                   className={`rounded-full px-4 py-1.5 text-sm font-semibold ${view === v ? "bg-civic text-white" : "text-muted hover:text-ink"}`}
                 >
-                  {v === "list" ? t("List") : t("Map")}
+                  {v === "list" ? "List" : "Map"}
                 </button>
               ))}
             </div>
@@ -158,12 +156,12 @@ export default function StaffReports() {
         <div className={`overflow-x-auto border-t border-line ${view === "map" ? "hidden" : ""}`}>
           <table className="w-full text-left text-sm">
             <thead className="bg-paper text-muted">
-              <tr>{["Report ID", "Category", "Area", "Status", "Assigned to", "Submitted"].map((h) => <th key={h} className="px-5 py-3 font-semibold">{t(h)}</th>)}</tr>
+              <tr>{["Report ID", "Category", "Area", "Status", "Assigned to", "Submitted"].map((h) => <th key={h} className="px-5 py-3 font-semibold">{h}</th>)}</tr>
             </thead>
             <tbody>
-              {reports === null && <tr><td colSpan={6} className="px-5 py-6 text-muted">{t("Loading...")}</td></tr>}
+              {reports === null && <tr><td colSpan={6} className="px-5 py-6 text-muted">Loading...</td></tr>}
               {reports && rows.length === 0 && (
-                <tr><td colSpan={6} className="px-5 py-10 text-center text-muted">{q ? t("No reports match your search.") : t("No reports here yet.")}</td></tr>
+                <tr><td colSpan={6} className="px-5 py-10 text-center text-muted">{q ? "No reports match your search." : "No reports here yet."}</td></tr>
               )}
               {rows.map((r) => {
                 const cat = CATEGORIES.find((c) => c.id === r.category);
@@ -174,23 +172,19 @@ export default function StaffReports() {
                     <td className="px-5 py-3.5">
                       <span className="flex items-center gap-2.5">
                         <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-civic-soft text-civic"><Icon name={CATEGORY_ICON[r.category]} className="h-4 w-4" /></span>
-                        {cat?.label ? t(cat.label) : null}
+                        {cat?.label}
                       </span>
                     </td>
                     <td className="px-5 py-3.5">{r.area}</td>
-                    <td className="px-5 py-3.5">
-                      <span className={`pill ${r.status === "closed" ? "bg-civic-soft text-civic-dark" : r.status === "returned" || r.status === "incomplete" ? "bg-alert-soft text-alert" : r.status === "in_progress" || r.status === "resolution_submitted" ? "bg-signal-soft text-signal" : r.status === "under_review" || r.status === "assigned" ? "bg-info-soft text-info" : "bg-line text-ink"}`}>
-                        {t(STATUS_LABEL[r.status])}
-                      </span>
-                    </td>
+                    <td className="px-5 py-3.5"><StatusPill status={r.status} /></td>
                     <td className="px-5 py-3.5">
                       {name ? (
                         <span className="flex items-center gap-2.5">
                           <span aria-hidden className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-bold ${AVATAR[orgIndex(r.orgId) % AVATAR.length]}`}>{name.charAt(0).toUpperCase()}</span>
-                          {t(name)}
+                          {name}
                         </span>
                       ) : (
-                        <span className="text-muted">{t("Not assigned")}</span>
+                        <span className="text-muted">Not assigned</span>
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-muted">{new Date(r.createdAt).toLocaleDateString()}</td>
