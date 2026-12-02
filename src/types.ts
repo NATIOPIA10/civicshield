@@ -109,18 +109,145 @@ export const STATUS_LABEL: Record<Status, string> = {
   closed: "Closed",
 };
 
+export type StaffRole = "admin" | "provider" | "worker";
+
 export interface Organization {
   id: string;
   name: string;
   category: CategoryId;
+  workerCount?: number;
+  activeWorkerCount?: number;
+  inactiveWorkerCount?: number;
+  providerCount?: number;
+  createdAt?: string;
 }
 
 export interface StaffUser {
   id: string;
   name: string;
   username: string;
-  role: "admin" | "provider";
+  email?: string;
+  phone?: string;
+  position?: string;
+  role: StaffRole;
   orgId?: string;
+  organizationName?: string;
+  isActive?: boolean;
+  mustChangePassword?: boolean;
+  createdAt?: string;
+  lastLogin?: string | null;
+}
+
+export interface WorkerWithStats extends StaffUser {
+  assignedTasksCount: number;
+  pendingTasksCount: number;
+  inProgressTasksCount: number;
+  completedTasksCount: number;
+  overdueTasksCount: number;
+}
+
+export type WorkerTaskStatus = "pending" | "in_progress" | "completed";
+export type WorkerTaskPriority = "low" | "medium" | "high" | "urgent";
+
+export interface WorkerTask {
+  id: string;
+  title: string;
+  description: string;
+  reportRef?: string;
+  orgId: string;
+  organizationName?: string;
+  assignedToId: string;
+  assignedToName: string;
+  assignedToUsername?: string;
+  assignedByName?: string | null;
+  status: WorkerTaskStatus;
+  priority: WorkerTaskPriority;
+  dueDate?: string | null;
+  completedAt?: string | null;
+  completionNotes?: string;
+  isOverdue: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface WorkerNotification {
+  id: string;
+  title: string;
+  message: string;
+  kind: string;
+  relatedTaskId?: string | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface WorkerDashboardData {
+  profile: StaffUser;
+  stats: {
+    assigned: number;
+    pending: number;
+    inProgress: number;
+    completed: number;
+    overdue: number;
+  };
+  tasks: WorkerTask[];
+  notifications: WorkerNotification[];
+  unreadNotificationsCount: number;
+}
+
+export interface ProviderWorkerSummaryRow {
+  orgId: string;
+  organizationName: string;
+  category: CategoryId;
+  totalWorkers: number;
+  activeWorkers: number;
+  inactiveWorkers: number;
+  workersWithAssignedTasks: number;
+  workersWithCompletedTasks: number;
+}
+
+export interface AdminWorkersSummary {
+  totalOrganizations: number;
+  totalWorkers: number;
+  activeWorkers: number;
+  inactiveWorkers: number;
+  workersWithAssignedTasks: number;
+  workersWithCompletedTasks: number;
+  providers: ProviderWorkerSummaryRow[];
+}
+
+export interface PaginatedResult<T> {
+  count: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  results: T[];
+}
+
+export interface PasswordResetRequestItem {
+  id: string;
+  identifier: string;
+  reason?: string;
+  status: "pending" | "resolved" | "dismissed";
+  userId?: string | null;
+  userName?: string | null;
+  userRole?: StaffRole | null;
+  orgId?: string | null;
+  resolvedBy?: string | null;
+  createdAt: string;
+  resolvedAt?: string | null;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  actorUsername: string;
+  actorRole: string;
+  orgId?: string | null;
+  organizationName?: string | null;
+  targetType: string;
+  targetId: string;
+  details: Record<string, unknown>;
+  createdAt: string;
 }
 
 /** Starting organizations for the mock. Replace with real institutions after requirements gathering. */
@@ -132,9 +259,17 @@ export const ORGS: Organization[] = [
 ];
 
 export interface StaffSession {
-  role: "admin" | "provider";
+  id?: string;
+  role: StaffRole;
   orgId?: string;
+  organizationName?: string;
   name: string;
+  username?: string;
+  email?: string;
+  phone?: string;
+  position?: string;
+  mustChangePassword?: boolean;
+  rememberMe?: boolean;
 }
 
 export type StaffAction =

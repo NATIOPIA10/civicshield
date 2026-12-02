@@ -1,13 +1,13 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { devSeedDemoReports, getSession, listAllReportsForDashboard } from "../api/client";
+import { devSeedDemoReports, getAdminWorkersSummary, getSession, listAllReportsForDashboard } from "../api/client";
 import { OVERDUE_DAYS, computeStats } from "../analytics";
 import { Gauge, HBar, PillBars } from "../components/charts";
 import StatCard from "../components/StatCard";
 import { CATEGORY_ICON, Icon } from "../components/icons";
 import ReportMap from "../components/ReportMap";
 import { summarizeMessages } from "../summary";
-import { CATEGORIES, CategoryId, Report, STATUS_LABEL, Status } from "../types";
+import { AdminWorkersSummary, CATEGORIES, CategoryId, Report, STATUS_LABEL, Status } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
 import { useTranslation } from "react-i18next";
@@ -37,7 +37,12 @@ export default function Dashboard() {
   const session = getSession();
   const { orgs } = useOrganizations();
   const [reports, setReports] = useState<Report[] | null>(null);
-  useEffect(() => { if (session) listAllReportsForDashboard(session).then(setReports); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [workerSummary, setWorkerSummary] = useState<AdminWorkersSummary | null>(null);
+  useEffect(() => {
+    if (!session) return;
+    listAllReportsForDashboard(session).then(setReports);
+    getAdminWorkersSummary(session).then(setWorkerSummary);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [range, setRange] = useState("all");
   const [cat, setCat] = useState<CategoryId | "all">("all");
@@ -245,6 +250,59 @@ export default function Dashboard() {
             <ReportMap reports={filtered} />
           </Panel>
         </div>
+      )}
+
+      {workerSummary && (
+        <section className="card mt-6 overflow-hidden rounded-2xl" aria-labelledby="dashboard-workers-heading">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+            <div>
+              <h2 id="dashboard-workers-heading" className="text-base font-semibold">
+                {t("Worker monitoring")}
+              </h2>
+              <p className="mt-0.5 text-sm text-muted">
+                {t("{{orgs}} service providers · {{total}} workers ({{active}} active, {{inactive}} inactive) · {{assigned}} with assigned tasks · {{completed}} with completed tasks", {
+                  orgs: workerSummary.totalOrganizations,
+                  total: workerSummary.totalWorkers,
+                  active: workerSummary.activeWorkers,
+                  inactive: workerSummary.inactiveWorkers,
+                  assigned: workerSummary.workersWithAssignedTasks,
+                  completed: workerSummary.workersWithCompletedTasks,
+                })}
+              </p>
+            </div>
+            <Link to="/staff/workers" className="btn btn-secondary btn-sm">
+              {t("Open worker monitoring")}
+            </Link>
+          </div>
+          <div className="overflow-x-auto border-t border-line">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-paper text-muted">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">{t("Service Provider")}</th>
+                  <th className="px-5 py-3 font-semibold">{t("Total Workers")}</th>
+                  <th className="px-5 py-3 font-semibold">{t("Active")}</th>
+                  <th className="px-5 py-3 font-semibold">{t("Inactive")}</th>
+                  <th className="px-5 py-3 font-semibold">{t("Actions")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {workerSummary.providers.map((row) => (
+                  <tr key={row.orgId} className="border-t border-line hover:bg-paper">
+                    <td className="px-5 py-3 font-semibold">{t(row.organizationName)}</td>
+                    <td className="px-5 py-3">{row.totalWorkers}</td>
+                    <td className="px-5 py-3">{row.activeWorkers}</td>
+                    <td className="px-5 py-3">{row.inactiveWorkers}</td>
+                    <td className="px-5 py-3">
+                      <Link to={`/staff/workers?orgId=${encodeURIComponent(row.orgId)}`} className="link text-sm">
+                        {t("View workers")}
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
     </div>
   );

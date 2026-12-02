@@ -77,6 +77,9 @@ export default function StaffReport() {
   }, [session, id, t]);
 
   if (!session) return <p>{t("Please")} <Link className="link" to="/staff">{t("sign in")}</Link> {t("first.")}</p>;
+  if (session.role === "worker") {
+    return <p>{t("This page is not available for workers.")} <Link className="link" to="/staff/worker">{t("Go to my dashboard")}</Link></p>;
+  }
   if (r === undefined) return <p className="text-muted">{t("Loading...")}</p>;
   if (r === null) return <p>{t("Report not found, or it is not assigned to your organization.")} <Link className="link" to="/staff">{t("Back to list")}</Link></p>;
 

@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
-import { listStaffReports } from "./api/client";
+import { getWorkerDashboard, listStaffReports } from "./api/client";
 import { OVERDUE_DAYS, isOpen } from "./analytics";
 import type { StaffSession } from "./types";
 
-export interface AttentionItem { label: string; count: number; to: string }
+export interface AttentionItem {
+  label: string;
+  count: number;
+  to: string;
+}
 
-/** What needs this person's attention right now. Refreshes whenever `refreshKey` changes (for example after a page change). */
+/** What needs this person's attention right now. Refreshes whenever `refreshKey` changes. */
 export function useAttention(session: StaffSession | null, refreshKey: string) {
   const [items, setItems] = useState<AttentionItem[]>([]);
   const [overdue, setOverdue] = useState(0);
@@ -13,6 +17,21 @@ export function useAttention(session: StaffSession | null, refreshKey: string) {
   useEffect(() => {
     if (!session) return;
     let stale = false;
+
+    if (session.role === "worker") {
+      getWorkerDashboard(session).then((data) => {
+        if (stale || !data) return;
+        setItems([
+          { label: "Pending tasks", count: data.stats.pending, to: "/staff/worker" },
+          { label: "Unread notifications", count: data.unreadNotificationsCount, to: "/staff/worker" },
+        ]);
+        setOverdue(data.stats.overdue);
+      });
+      return () => {
+        stale = true;
+      };
+    }
+
     listStaffReports(session).then((reports) => {
       if (stale) return;
       const n = (...statuses: string[]) => reports.filter((r) => statuses.includes(r.status)).length;
@@ -31,7 +50,9 @@ export function useAttention(session: StaffSession | null, refreshKey: string) {
       const limit = OVERDUE_DAYS * 86400000;
       setOverdue(reports.filter((r) => isOpen(r.status) && Date.now() - +new Date(r.createdAt) > limit).length);
     });
-    return () => { stale = true; };
+    return () => {
+      stale = true;
+    };
   }, [session, refreshKey]);
 
   return { items, overdue, total: items.reduce((sum, i) => sum + i.count, 0) };

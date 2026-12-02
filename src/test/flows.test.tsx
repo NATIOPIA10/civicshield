@@ -17,7 +17,7 @@ const open = (path: string) =>
   );
 
 async function signIn(user: ReturnType<typeof userEvent.setup>, username: string, password: string) {
-  await user.type(await screen.findByLabelText("Username"), username);
+  await user.type(await screen.findByLabelText(/^Username/), username);
   await user.type(screen.getByLabelText("Password"), password);
   await user.click(screen.getByRole("button", { name: "Sign in" }));
 }
@@ -524,7 +524,7 @@ describe("layout and guidance", () => {
 
   it("shows staff a full-screen sign-in without the public header", async () => {
     open("/staff");
-    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^Username/)).toBeInTheDocument();
     expect(screen.queryByRole("banner")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the public website" })).toBeInTheDocument();
   });

@@ -1,14 +1,186 @@
 /**
  * Single API layer. Screens import ONLY from here.
- * Today it talks to an in-browser mock (localStorage). When the Django API is
- * ready, replace the bodies of these functions with fetch() calls that follow
- * the API contract; no screen needs to change.
+ *
+ * When VITE_API_URL is configured (e.g. http://localhost:8000/api), Phase 1 auth,
+ * organizations, staff/worker management, tasks, notifications, password resets,
+ * and audit logs communicate with the Django REST Framework backend.
+ * Otherwise it runs an in-browser mock (localStorage/sessionStorage) for local
+ * prototype preview and automated frontend tests.
  */
 import { CATEGORIES, ORGS } from "../types";
-import type { CategoryId, NewReportInput, Organization, PublicIssue, PublicIssuesData, PublicReportView, Report, StaffAction, StaffSession, StaffUser, Status } from "../types";
+import type {
+  AdminWorkersSummary,
+  AuditLogEntry,
+  CategoryId,
+  NewReportInput,
+  Organization,
+  PaginatedResult,
+  PasswordResetRequestItem,
+  PublicIssue,
+  PublicIssuesData,
+  PublicReportView,
+  Report,
+  StaffAction,
+  StaffRole,
+  StaffSession,
+  StaffUser,
+  Status,
+  WorkerDashboardData,
+  WorkerNotification,
+  WorkerTask,
+  WorkerTaskPriority,
+  WorkerTaskStatus,
+  WorkerWithStats,
+} from "../types";
+
+const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? "").replace(/\/+$/, "");
+
+export function isLiveBackendEnabled(): boolean {
+  return Boolean(API_BASE);
+}
 
 const KEY = "civicshield.mock.reports.v1";
-const wait = (ms = 350) => new Promise((r) => setTimeout(r, ms));
+const ORG_KEY = "civicshield.mock.orgs.v1";
+const USER_KEY = "civicshield.mock.users.v1";
+const TASK_KEY = "civicshield.mock.tasks.v1";
+const NOTIF_KEY = "civicshield.mock.notifications.v1";
+const RESET_KEY = "civicshield.mock.resets.v1";
+const AUDIT_KEY = "civicshield.mock.audit.v1";
+const SESSION_KEY = "civicshield.mock.session.v1";
+const REMEMBER_USER_KEY = "civicshield.remember.username.v1";
+
+const wait = (ms = 200) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------------- In-memory JWT & Live HTTP client ---------------- */
+
+let accessToken: string | null = null;
+let refreshToken: string | null = null;
+const expiredListeners = new Set<() => void>();
+
+export function subscribeSessionExpired(cb: () => void): () => void {
+  expiredListeners.add(cb);
+  return () => {
+    expiredListeners.delete(cb);
+  };
+}
+
+function notifySessionExpired() {
+  accessToken = null;
+  refreshToken = null;
+  setSession(null);
+  for (const cb of expiredListeners) cb();
+}
+
+export function getRememberedUsername(): string {
+  try {
+    return localStorage.getItem(REMEMBER_USER_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function saveRememberedUsername(username: string, remember: boolean) {
+  try {
+    if (remember && username.trim()) localStorage.setItem(REMEMBER_USER_KEY, username.trim());
+    else localStorage.removeItem(REMEMBER_USER_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+interface ApiErrorPayload {
+  code?: string;
+  message?: string;
+  fields?: Record<string, string>;
+}
+
+async function refreshLiveAccessToken(): Promise<boolean> {
+  if (!API_BASE) return false;
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(refreshToken ? { refresh: refreshToken } : {}),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { access?: string; refresh?: string; user?: StaffUser };
+    if (!data.access) return false;
+    accessToken = data.access;
+    if (data.refresh) refreshToken = data.refresh;
+    if (data.user) {
+      setSession({
+        id: data.user.id,
+        role: data.user.role,
+        orgId: data.user.orgId,
+        organizationName: data.user.organizationName,
+        name: data.user.name,
+        username: data.user.username,
+        email: data.user.email,
+        phone: data.user.phone,
+        position: data.user.position,
+        mustChangePassword: data.user.mustChangePassword,
+      });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function apiRequest<T>(
+  path: string,
+  options: RequestInit & { auth?: boolean; retry?: boolean } = {}
+): Promise<{ ok: true; data: T; status: number } | { ok: false; status: number; error: ApiErrorPayload }> {
+  const { auth = true, retry = true, headers, ...rest } = options;
+  const reqHeaders = new Headers(headers);
+  if (!(rest.body instanceof FormData) && !reqHeaders.has("Content-Type")) {
+    reqHeaders.set("Content-Type", "application/json");
+  }
+  if (auth && accessToken) {
+    reqHeaders.set("Authorization", `Bearer ${accessToken}`);
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...rest,
+    credentials: "include",
+    headers: reqHeaders,
+  });
+
+  if (res.status === 401 && auth && retry) {
+    const refreshed = await refreshLiveAccessToken();
+    if (refreshed) {
+      return apiRequest<T>(path, { ...options, retry: false });
+    }
+    notifySessionExpired();
+  }
+
+  const text = await res.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { message: text };
+    }
+  }
+
+  if (res.ok) {
+    return { ok: true, data: parsed as T, status: res.status };
+  }
+  const errPayload = (parsed && typeof parsed === "object" ? parsed : {}) as ApiErrorPayload;
+  return {
+    ok: false,
+    status: res.status,
+    error: {
+      code: errPayload.code,
+      message: errPayload.message || "Request failed.",
+      fields: errPayload.fields,
+    },
+  };
+}
+
+/* ---------------- Citizen reports (mock until Phase 2+ backend endpoints exist) ---------------- */
 
 const PUBLIC_LABEL: Record<Status, string> = {
   submitted: "Received",
@@ -47,10 +219,6 @@ function seed(): Report[] {
   ];
 }
 
-/**
- * A report that is assigned or being worked on must have an organization. Older saved demo data (the sample report)
- * did not, so give those reports the organization that handles their category.
- */
 function repair(reports: Report[]): Report[] {
   const working: Status[] = ["assigned", "in_progress", "resolution_submitted", "returned"];
   const orgs = loadOrgs();
@@ -84,12 +252,12 @@ function save(reports: Report[]) {
   try {
     localStorage.setItem(KEY, JSON.stringify(reports));
   } catch {
-    /* storage unavailable: mock state is not persisted */
+    /* storage unavailable */
   }
 }
 
 function makeTrackingCode(): string {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no look-alike characters
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const pick = () => Array.from({ length: 4 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
   return `${pick()}-${pick()}`;
 }
@@ -122,7 +290,7 @@ function find(reports: Report[], id: string, code: string): Report | undefined {
 }
 
 export async function submitReport(input: NewReportInput): Promise<{ reportId: string; trackingCode: string }> {
-  await wait(600);
+  await wait(300);
   const reports = load();
   const id = `CS-${new Date().getFullYear()}-${String(reports.length + 1).padStart(4, "0")}`;
   const now = new Date().toISOString();
@@ -159,7 +327,6 @@ const categoryName = (id: CategoryId) => CATEGORIES.find((c) => c.id === id)?.la
 const wrongCategory = (org: Organization, reportCategory: CategoryId) =>
   `${org.name} handles ${categoryName(org.category)}, not ${categoryName(reportCategory)}. Choose an organization that handles this category.`;
 
-/** Development helper only: moves a report to its next step so the timeline can be demonstrated. */
 export async function devAdvanceReport(id: string, code: string): Promise<void> {
   const reports = load();
   const r = find(reports, id, code);
@@ -171,39 +338,78 @@ export async function devAdvanceReport(id: string, code: string): Promise<void> 
   save(reports);
 }
 
-/* ---------------- Staff side (mock) ---------------- */
-
-const SESSION_KEY = "civicshield.mock.session.v1";
+/* ---------------- Session helpers ---------------- */
 
 export function getSession(): StaffSession | null {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
+    const raw = sessionStorage.getItem(SESSION_KEY) ?? localStorage.getItem(SESSION_KEY);
     return raw ? (JSON.parse(raw) as StaffSession) : null;
   } catch {
     return null;
   }
 }
+
 export function setSession(s: StaffSession | null) {
   try {
-    if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
-    else sessionStorage.removeItem(SESSION_KEY);
+    if (!s) {
+      sessionStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(SESSION_KEY);
+      return;
+    }
+    const serialized = JSON.stringify(s);
+    if (s.rememberMe) {
+      localStorage.setItem(SESSION_KEY, serialized);
+      sessionStorage.removeItem(SESSION_KEY);
+    } else {
+      sessionStorage.setItem(SESSION_KEY, serialized);
+      localStorage.removeItem(SESSION_KEY);
+    }
   } catch {
     /* ignore */
   }
 }
 
-/** Providers only ever see reports assigned to their own organization. */
+export async function restoreSession(): Promise<StaffSession | null> {
+  if (!API_BASE) return getSession();
+  if (accessToken) {
+    const res = await apiRequest<StaffUser>("/auth/me");
+    if (res.ok) {
+      const s: StaffSession = {
+        id: res.data.id,
+        role: res.data.role,
+        orgId: res.data.orgId,
+        organizationName: res.data.organizationName,
+        name: res.data.name,
+        username: res.data.username,
+        email: res.data.email,
+        phone: res.data.phone,
+        position: res.data.position,
+        mustChangePassword: res.data.mustChangePassword,
+      };
+      setSession(s);
+      return s;
+    }
+  }
+  const ok = await refreshLiveAccessToken();
+  return ok ? getSession() : null;
+}
+
+/* ---------------- Staff reports (mock) ---------------- */
+
 function visible(s: StaffSession, r: Report) {
+  if (s.role === "worker") return false;
   return s.role === "admin" || r.orgId === s.orgId;
 }
 
 export async function listStaffReports(s: StaffSession): Promise<Report[]> {
-  await wait(200);
+  await wait(150);
+  if (s.role === "worker") return [];
   return load().filter((r) => visible(s, r)).reverse();
 }
 
 export async function getStaffReport(s: StaffSession, id: string): Promise<Report | null> {
-  await wait(150);
+  await wait(120);
+  if (s.role === "worker") return null;
   const r = load().find((x) => x.id === id);
   return r && visible(s, r) ? r : null;
 }
@@ -223,9 +429,9 @@ const RULES: Record<StaffAction["type"], { role: "admin" | "provider" | "both"; 
   note: { role: "both", from: ["submitted", "under_review", "incomplete", "duplicate", "assigned", "in_progress", "resolution_submitted", "returned", "closed"] },
 };
 
-/** Returns the updated report, or an error message. The real backend must enforce the same rules. */
 export async function staffAction(s: StaffSession, id: string, a: StaffAction): Promise<Report | string> {
-  await wait(250);
+  await wait(150);
+  if (s.role === "worker") return "Your role cannot do this.";
   const reports = load();
   const r = reports.find((x) => x.id === id);
   if (!r || !visible(s, r)) return "Report not found.";
@@ -244,10 +450,9 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
     const why = a.reason.trim();
     if (why.length < 5) return "Give a short reason for the change (at least 5 characters).";
     const was = CATEGORIES.find((c) => c.id === r.category)?.label ?? r.category;
-    if (!r.originalCategory) r.originalCategory = r.category; // reports saved before this feature keep the earliest known choice
+    if (!r.originalCategory) r.originalCategory = r.category;
     r.category = a.category;
     r.notes.push({ by: s.name, text: `Category changed from ${was} to ${next.label}. Reason: ${why}${/[.!?]$/.test(why) ? "" : "."}`, at: now });
-    // An assigned organization must always handle the report's category, so a mismatch takes the report back to review.
     const org = r.orgId ? loadOrgs().find((o) => o.id === r.orgId) : undefined;
     if (org && org.category !== a.category) {
       r.orgId = undefined;
@@ -297,11 +502,10 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
 }
 
 export async function listAllReportsForDashboard(s: StaffSession): Promise<Report[]> {
-  await wait(200);
+  await wait(150);
   return s.role === "admin" ? load() : [];
 }
 
-/** Development helper only: adds sample reports so the dashboard and map have something to show. */
 export async function devSeedDemoReports(): Promise<void> {
   const reports = load();
   const cats = ["electricity", "water", "telecom", "infrastructure"] as const;
@@ -343,11 +547,24 @@ export async function devSeedDemoReports(): Promise<void> {
   save(reports);
 }
 
-/* ---------------- Organizations and staff accounts (mock) ---------------- */
+/* ---------------- Phase 1 Mock Store (Organizations, Users, Workers, Tasks, Notifications, Audit) ---------------- */
 
-const ORG_KEY = "civicshield.mock.orgs.v1";
-const USER_KEY = "civicshield.mock.users.v1";
-type StoredUser = StaffUser & { password: string }; // mock only: the real backend stores password hashes
+type StoredUser = StaffUser & { passwordHash: string };
+
+function mockHashPassword(raw: string): string {
+  // Deterministic non-plaintext digest for browser mock only. Real backend uses Django PBKDF2.
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `mockhash$${(h >>> 0).toString(16)}`;
+}
+
+function checkMockPassword(user: StoredUser & { password?: string }, candidate: string): boolean {
+  if (user.passwordHash) return user.passwordHash === mockHashPassword(candidate);
+  return user.password === candidate;
+}
 
 function loadOrgs(): Organization[] {
   try {
@@ -363,33 +580,413 @@ function loadOrgs(): Organization[] {
 function loadUsers(): StoredUser[] {
   try {
     const raw = localStorage.getItem(USER_KEY);
-    if (raw) return JSON.parse(raw) as StoredUser[];
+    if (raw) {
+      const parsed = JSON.parse(raw) as (StoredUser & { password?: string })[];
+      let migrated = false;
+      const normalized = parsed.map((u) => {
+        const next: StoredUser = {
+          id: u.id,
+          name: u.name,
+          username: u.username,
+          email: u.email ?? "",
+          phone: u.phone ?? "",
+          position: u.position ?? "",
+          role: u.role,
+          orgId: u.orgId,
+          isActive: u.isActive ?? true,
+          mustChangePassword: u.mustChangePassword ?? false,
+          createdAt: u.createdAt ?? new Date().toISOString(),
+          lastLogin: u.lastLogin ?? null,
+          passwordHash: u.passwordHash || (u.password ? mockHashPassword(u.password) : ""),
+        };
+        if (u.password || u.isActive === undefined) migrated = true;
+        return next;
+      });
+      if (migrated) saveUsers(normalized);
+      return normalized;
+    }
   } catch {
     /* use defaults */
   }
+  const now = new Date().toISOString();
   const seedUsers: StoredUser[] = [
-    { id: "u-admin", name: "City administrator", username: "admin", role: "admin", password: "admin12345" },
-    ...ORGS.map((o) => ({ id: `u-${o.id}`, name: o.name, username: `provider_${o.id}`, role: "provider" as const, orgId: o.id, password: "provider12345" })),
+    {
+      id: "u-admin",
+      name: "City administrator",
+      username: "admin",
+      email: "admin@civicshield.local",
+      role: "admin",
+      position: "City Administrator",
+      isActive: true,
+      mustChangePassword: false,
+      createdAt: now,
+      lastLogin: null,
+      passwordHash: mockHashPassword("admin12345"),
+    },
+    ...ORGS.map((o) => ({
+      id: `u-${o.id}`,
+      name: o.name,
+      username: `provider_${o.id}`,
+      email: `provider_${o.id}@civicshield.local`,
+      role: "provider" as const,
+      orgId: o.id,
+      position: "Service Provider Manager",
+      isActive: true,
+      mustChangePassword: false,
+      createdAt: now,
+      lastLogin: null,
+      passwordHash: mockHashPassword("provider12345"),
+    })),
   ];
-  localStorage.setItem(USER_KEY, JSON.stringify(seedUsers));
+  saveUsers(seedUsers);
   return seedUsers;
 }
 
-const publicUser = ({ password: _p, ...u }: StoredUser): StaffUser => u;
-
-export async function staffLogin(username: string, password: string): Promise<StaffSession | null> {
-  await wait(300);
-  const u = loadUsers().find((x) => x.username.toLowerCase() === username.trim().toLowerCase() && x.password === password);
-  return u ? { role: u.role, orgId: u.orgId, name: u.name } : null;
+function saveUsers(users: StoredUser[]) {
+  try {
+    localStorage.setItem(USER_KEY, JSON.stringify(users));
+  } catch {
+    /* ignore */
+  }
 }
 
+function loadTasks(): WorkerTask[] {
+  try {
+    const raw = localStorage.getItem(TASK_KEY);
+    if (raw) return JSON.parse(raw) as WorkerTask[];
+  } catch {
+    /* empty */
+  }
+  return [];
+}
+
+function saveTasks(tasks: WorkerTask[]) {
+  try {
+    localStorage.setItem(TASK_KEY, JSON.stringify(tasks));
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadNotifications(): (WorkerNotification & { recipientId: string })[] {
+  try {
+    const raw = localStorage.getItem(NOTIF_KEY);
+    if (raw) return JSON.parse(raw) as (WorkerNotification & { recipientId: string })[];
+  } catch {
+    /* empty */
+  }
+  return [];
+}
+
+function saveNotifications(list: (WorkerNotification & { recipientId: string })[]) {
+  try {
+    localStorage.setItem(NOTIF_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadResets(): PasswordResetRequestItem[] {
+  try {
+    const raw = localStorage.getItem(RESET_KEY);
+    if (raw) return JSON.parse(raw) as PasswordResetRequestItem[];
+  } catch {
+    /* empty */
+  }
+  return [];
+}
+
+function saveResets(list: PasswordResetRequestItem[]) {
+  try {
+    localStorage.setItem(RESET_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadAudit(): AuditLogEntry[] {
+  try {
+    const raw = localStorage.getItem(AUDIT_KEY);
+    if (raw) return JSON.parse(raw) as AuditLogEntry[];
+  } catch {
+    /* empty */
+  }
+  return [];
+}
+
+function recordMockAudit(
+  actor: Pick<StaffSession, "username" | "role" | "orgId"> | null,
+  action: string,
+  targetType: string,
+  targetId: string,
+  details: Record<string, unknown> = {}
+) {
+  const orgs = loadOrgs();
+  const org = actor?.orgId ? orgs.find((o) => o.id === actor.orgId) : undefined;
+  const entry: AuditLogEntry = {
+    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    action,
+    actorUsername: actor?.username ?? "",
+    actorRole: actor?.role ?? "",
+    orgId: actor?.orgId ?? null,
+    organizationName: org?.name ?? null,
+    targetType,
+    targetId,
+    details,
+    createdAt: new Date().toISOString(),
+  };
+  const all = loadAudit();
+  try {
+    localStorage.setItem(AUDIT_KEY, JSON.stringify([entry, ...all].slice(0, 200)));
+  } catch {
+    /* ignore */
+  }
+}
+
+function publicUser(u: StoredUser): StaffUser {
+  const { passwordHash: _p, ...rest } = u;
+  const orgs = loadOrgs();
+  const orgName = rest.orgId ? orgs.find((o) => o.id === rest.orgId)?.name : undefined;
+  return {
+    ...rest,
+    organizationName: orgName,
+    isActive: rest.isActive ?? true,
+  };
+}
+
+function computeTaskOverdue(t: WorkerTask): WorkerTask {
+  const overdue = Boolean(
+    t.status !== "completed" && t.dueDate && new Date(t.dueDate).getTime() < Date.now()
+  );
+  return { ...t, isOverdue: overdue };
+}
+
+function toWorkerWithStats(u: StoredUser, tasks: WorkerTask[]): WorkerWithStats {
+  const mine = tasks.filter((t) => t.assignedToId === u.id).map(computeTaskOverdue);
+  return {
+    ...publicUser(u),
+    assignedTasksCount: mine.length,
+    pendingTasksCount: mine.filter((t) => t.status === "pending").length,
+    inProgressTasksCount: mine.filter((t) => t.status === "in_progress").length,
+    completedTasksCount: mine.filter((t) => t.status === "completed").length,
+    overdueTasksCount: mine.filter((t) => t.isOverdue).length,
+  };
+}
+
+/* ---------------- Authentication ---------------- */
+
+export async function staffLoginDetailed(
+  usernameOrEmail: string,
+  password: string,
+  rememberMe = false
+): Promise<{ session?: StaffSession; error?: string }> {
+  const cleanId = usernameOrEmail.trim();
+  if (!cleanId) return { error: "Enter your username or email." };
+  if (!password) return { error: "Enter your password." };
+
+  if (API_BASE) {
+    const res = await apiRequest<{ access: string; refresh: string; user: StaffUser; rememberMe?: boolean }>(
+      "/auth/login",
+      {
+        method: "POST",
+        auth: false,
+        body: JSON.stringify({ usernameOrEmail: cleanId, password, rememberMe }),
+      }
+    );
+    if (!res.ok) {
+      return { error: res.error.message || "Wrong username or password." };
+    }
+    accessToken = res.data.access;
+    refreshToken = res.data.refresh;
+    saveRememberedUsername(cleanId, rememberMe);
+    const u = res.data.user;
+    const session: StaffSession = {
+      id: u.id,
+      role: u.role,
+      orgId: u.orgId,
+      organizationName: u.organizationName,
+      name: u.name,
+      username: u.username,
+      email: u.email,
+      phone: u.phone,
+      position: u.position,
+      mustChangePassword: u.mustChangePassword,
+      rememberMe,
+    };
+    setSession(session);
+    return { session };
+  }
+
+  await wait(200);
+  const users = loadUsers();
+  const needle = cleanId.toLowerCase();
+  const u = users.find(
+    (x) =>
+      x.username.toLowerCase() === needle ||
+      (Boolean(x.email) && x.email!.toLowerCase() === needle)
+  );
+  if (!u || !checkMockPassword(u, password)) {
+    recordMockAudit(null, "login_failed", "user", u?.id ?? "", { identifier: cleanId });
+    return { error: "Wrong username or password." };
+  }
+  if (u.isActive === false) {
+    recordMockAudit({ username: u.username, role: u.role, orgId: u.orgId }, "login_failed", "user", u.id, {
+      reason: "inactive",
+    });
+    return { error: "This account is deactivated. Contact your administrator or service provider." };
+  }
+
+  u.lastLogin = new Date().toISOString();
+  saveUsers(users);
+  saveRememberedUsername(cleanId, rememberMe);
+
+  const orgs = loadOrgs();
+  const session: StaffSession = {
+    id: u.id,
+    role: u.role,
+    orgId: u.orgId,
+    organizationName: u.orgId ? orgs.find((o) => o.id === u.orgId)?.name : undefined,
+    name: u.name,
+    username: u.username,
+    email: u.email,
+    phone: u.phone,
+    position: u.position,
+    mustChangePassword: u.mustChangePassword,
+    rememberMe,
+  };
+  recordMockAudit(session, "login_success", "user", u.id, { rememberMe });
+  return { session };
+}
+
+export async function staffLogin(username: string, password: string): Promise<StaffSession | null> {
+  const res = await staffLoginDetailed(username, password, false);
+  return res.session ?? null;
+}
+
+export async function staffLogout(): Promise<void> {
+  const current = getSession();
+  if (API_BASE) {
+    await apiRequest("/auth/logout", {
+      method: "POST",
+      auth: true,
+      retry: false,
+      body: JSON.stringify(refreshToken ? { refresh: refreshToken } : {}),
+    }).catch(() => undefined);
+    accessToken = null;
+    refreshToken = null;
+    setSession(null);
+    return;
+  }
+  if (current) {
+    recordMockAudit(current, "logout", "user", current.id ?? "");
+  }
+  setSession(null);
+}
+
+export async function changeOwnPassword(
+  session: StaffSession,
+  currentPassword: string,
+  newPassword: string
+): Promise<{ ok: true; session: StaffSession } | { ok: false; error: string; fields?: Record<string, string> }> {
+  if (API_BASE) {
+    const res = await apiRequest<{ user: StaffUser }>("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    if (!res.ok) return { ok: false, error: res.error.message || "Could not update password.", fields: res.error.fields };
+    const updated: StaffSession = { ...session, mustChangePassword: false };
+    setSession(updated);
+    return { ok: true, session: updated };
+  }
+
+  await wait(150);
+  if (newPassword.length < 8) {
+    return { ok: false, error: "Use at least 8 characters.", fields: { newPassword: "Use at least 8 characters." } };
+  }
+  const users = loadUsers();
+  const user = users.find((u) => u.id === session.id || u.username === session.username);
+  if (!user || !checkMockPassword(user, currentPassword)) {
+    return { ok: false, error: "Current password is incorrect.", fields: { currentPassword: "Current password is incorrect." } };
+  }
+  user.passwordHash = mockHashPassword(newPassword);
+  user.mustChangePassword = false;
+  saveUsers(users);
+  const updated: StaffSession = { ...session, mustChangePassword: false };
+  setSession(updated);
+  recordMockAudit(session, "password_changed", "user", user.id);
+  return { ok: true, session: updated };
+}
+
+export async function requestPasswordReset(identifier: string, reason = ""): Promise<{ ok: boolean; message: string }> {
+  const clean = identifier.trim();
+  if (!clean) return { ok: false, message: "Enter your username or email." };
+
+  if (API_BASE) {
+    const res = await apiRequest<{ message: string }>("/auth/forgot-password", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({ identifier: clean, reason: reason.trim() }),
+    });
+    if (!res.ok) return { ok: false, message: res.error.message || "Could not submit reset request." };
+    return { ok: true, message: res.data.message };
+  }
+
+  await wait(150);
+  const users = loadUsers();
+  const needle = clean.toLowerCase();
+  const matched = users.find(
+    (u) => u.username.toLowerCase() === needle || (Boolean(u.email) && u.email!.toLowerCase() === needle)
+  );
+  const resets = loadResets();
+  const item: PasswordResetRequestItem = {
+    id: `rst-${Date.now()}`,
+    identifier: clean,
+    reason: reason.trim(),
+    status: "pending",
+    userId: matched?.id ?? null,
+    userName: matched?.name ?? null,
+    userRole: matched?.role ?? null,
+    orgId: matched?.orgId ?? null,
+    resolvedBy: null,
+    createdAt: new Date().toISOString(),
+    resolvedAt: null,
+  };
+  saveResets([item, ...resets]);
+  recordMockAudit(
+    matched ? { username: matched.username, role: matched.role, orgId: matched.orgId } : null,
+    "password_reset_requested",
+    "password_reset_request",
+    item.id,
+    { identifier: clean }
+  );
+  return {
+    ok: true,
+    message: "If a matching staff account exists, a password reset request has been sent to your administrator.",
+  };
+}
+
+/* ---------------- Organizations & Admin Staff Users ---------------- */
+
 export async function listOrganizations(): Promise<Organization[]> {
-  await wait(100);
+  if (API_BASE) {
+    const res = await apiRequest<Organization[]>("/organizations");
+    return res.ok ? res.data : [];
+  }
+  await wait(80);
   return loadOrgs();
 }
 
 export async function createOrganization(name: string, category: CategoryId): Promise<Organization | string> {
-  await wait(200);
+  if (API_BASE) {
+    const res = await apiRequest<Organization>("/admin/organizations", {
+      method: "POST",
+      body: JSON.stringify({ name, category }),
+    });
+    if (!res.ok) return res.error.fields?.name || res.error.message || "Could not create organization.";
+    return res.data;
+  }
+
+  await wait(120);
   const orgs = loadOrgs();
   const clean = name.trim();
   if (!clean) return "Enter the organization's name.";
@@ -397,39 +994,768 @@ export async function createOrganization(name: string, category: CategoryId): Pr
   const base = clean.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "org";
   let id = base;
   for (let n = 2; orgs.some((o) => o.id === id); n++) id = `${base}-${n}`;
-  const org: Organization = { id, name: clean, category };
+  const org: Organization = { id, name: clean, category, createdAt: new Date().toISOString() };
   localStorage.setItem(ORG_KEY, JSON.stringify([...orgs, org]));
+  recordMockAudit(getSession(), "organization_created", "organization", org.id, { name: clean, category });
   return org;
 }
 
 export async function listStaffUsers(): Promise<StaffUser[]> {
-  await wait(100);
+  if (API_BASE) {
+    const res = await apiRequest<StaffUser[]>("/admin/users");
+    return res.ok ? res.data : [];
+  }
+  await wait(80);
   return loadUsers().map(publicUser);
 }
 
 export async function createStaffUser(input: {
-  name: string; username: string; password: string; role: "admin" | "provider"; orgId?: string;
+  name: string;
+  username: string;
+  password: string;
+  role: StaffRole;
+  orgId?: string;
+  email?: string;
+  phone?: string;
+  position?: string;
 }): Promise<StaffUser | Record<string, string>> {
-  await wait(250);
+  if (API_BASE) {
+    const res = await apiRequest<StaffUser>("/admin/users", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) {
+      return res.error.fields ?? { non_field_errors: res.error.message || "Validation failed." };
+    }
+    return res.data;
+  }
+
+  await wait(150);
   const users = loadUsers();
   const errors: Record<string, string> = {};
   if (!input.name.trim()) errors.name = "Enter the person's name.";
   if (!input.username.trim()) errors.username = "Enter a username.";
   else if (users.some((u) => u.username.toLowerCase() === input.username.trim().toLowerCase())) errors.username = "This username is already taken.";
   if (input.password.length < 8) errors.password = "Use at least 8 characters.";
-  if (input.role === "provider" && !loadOrgs().some((o) => o.id === input.orgId)) errors.orgId = "Choose an organization for a service-provider account.";
+  if ((input.role === "provider" || input.role === "worker") && !loadOrgs().some((o) => o.id === input.orgId)) {
+    errors.orgId = "Choose an organization for a service-provider account.";
+  }
+  if (input.email?.trim() && users.some((u) => u.email?.toLowerCase() === input.email!.trim().toLowerCase())) {
+    errors.email = "This email address is already in use.";
+  }
   if (Object.keys(errors).length) return errors;
+
   const user: StoredUser = {
-    id: `u-${Date.now()}`, name: input.name.trim(), username: input.username.trim(), role: input.role,
-    orgId: input.role === "provider" ? input.orgId : undefined, password: input.password,
+    id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    name: input.name.trim(),
+    username: input.username.trim(),
+    email: input.email?.trim().toLowerCase() ?? "",
+    phone: input.phone?.trim() ?? "",
+    position: input.position?.trim() ?? "",
+    role: input.role,
+    orgId: input.role === "admin" ? undefined : input.orgId,
+    isActive: true,
+    mustChangePassword: input.role === "worker",
+    createdAt: new Date().toISOString(),
+    lastLogin: null,
+    passwordHash: mockHashPassword(input.password),
   };
-  localStorage.setItem(USER_KEY, JSON.stringify([...users, user]));
+  saveUsers([...users, user]);
+  recordMockAudit(getSession(), "staff_account_created", "user", user.id, { username: user.username, role: user.role });
   return publicUser(user);
+}
+
+/* ---------------- Admin Worker Monitoring & User Management ---------------- */
+
+export async function updateAdminUser(
+  session: StaffSession,
+  userId: string,
+  patch: { name?: string; email?: string; phone?: string; position?: string; isActive?: boolean }
+): Promise<StaffUser | string> {
+  if (session.role !== "admin") return "Your role cannot do this.";
+  if (API_BASE) {
+    const res = await apiRequest<StaffUser>(`/admin/users/${encodeURIComponent(userId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) return res.error.message || "Could not update user.";
+    return res.data;
+  }
+
+  await wait(120);
+  const users = loadUsers();
+  const target = users.find((u) => u.id === userId);
+  if (!target) return "User not found.";
+  if (patch.isActive === false && (target.id === session.id || target.username === session.username)) {
+    return "You cannot deactivate your own administrator account.";
+  }
+  const wasActive = target.isActive ?? true;
+  if (patch.name !== undefined) {
+    if (!patch.name.trim()) return "Name cannot be empty.";
+    target.name = patch.name.trim();
+  }
+  if (patch.email !== undefined) target.email = patch.email.trim().toLowerCase();
+  if (patch.phone !== undefined) target.phone = patch.phone.trim();
+  if (patch.position !== undefined) target.position = patch.position.trim();
+  if (patch.isActive !== undefined) target.isActive = patch.isActive;
+  saveUsers(users);
+
+  const action =
+    patch.isActive !== undefined && patch.isActive !== wasActive
+      ? target.isActive
+        ? "staff_account_activated"
+        : "staff_account_deactivated"
+      : "staff_account_updated";
+  recordMockAudit(session, action, "user", target.id, { username: target.username, isActive: target.isActive });
+  return publicUser(target);
+}
+
+export async function resetAdminUserPassword(
+  session: StaffSession,
+  userId: string,
+  newPassword: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (session.role !== "admin") return { ok: false, error: "Your role cannot do this." };
+  if (API_BASE) {
+    const res = await apiRequest(`/admin/users/${encodeURIComponent(userId)}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ newPassword }),
+    });
+    if (!res.ok) return { ok: false, error: res.error.fields?.newPassword || res.error.message || "Reset failed." };
+    return { ok: true };
+  }
+
+  await wait(120);
+  if (newPassword.length < 8) return { ok: false, error: "Use at least 8 characters." };
+  const users = loadUsers();
+  const target = users.find((u) => u.id === userId);
+  if (!target) return { ok: false, error: "User not found." };
+  target.passwordHash = mockHashPassword(newPassword);
+  target.mustChangePassword = true;
+  saveUsers(users);
+  const resets = loadResets().map((r) =>
+    r.userId === target.id && r.status === "pending"
+      ? { ...r, status: "resolved" as const, resolvedBy: session.name, resolvedAt: new Date().toISOString() }
+      : r
+  );
+  saveResets(resets);
+  recordMockAudit(session, "password_reset_by_admin", "user", target.id, { username: target.username });
+  return { ok: true };
+}
+
+export async function getAdminWorkersSummary(session: StaffSession): Promise<AdminWorkersSummary | null> {
+  if (session.role !== "admin") return null;
+  if (API_BASE) {
+    const res = await apiRequest<AdminWorkersSummary>("/admin/workers/summary");
+    return res.ok ? res.data : null;
+  }
+
+  await wait(100);
+  const orgs = loadOrgs();
+  const workers = loadUsers().filter((u) => u.role === "worker");
+  const tasks = loadTasks();
+
+  const providers = orgs.map((org) => {
+    const orgWorkers = workers.filter((w) => w.orgId === org.id);
+    const activeWorkers = orgWorkers.filter((w) => w.isActive !== false).length;
+    const inactiveWorkers = orgWorkers.length - activeWorkers;
+    const workersWithAssignedTasks = orgWorkers.filter((w) =>
+      tasks.some((t) => t.assignedToId === w.id)
+    ).length;
+    const workersWithCompletedTasks = orgWorkers.filter((w) =>
+      tasks.some((t) => t.assignedToId === w.id && t.status === "completed")
+    ).length;
+
+    return {
+      orgId: org.id,
+      organizationName: org.name,
+      category: org.category,
+      totalWorkers: orgWorkers.length,
+      activeWorkers,
+      inactiveWorkers,
+      workersWithAssignedTasks,
+      workersWithCompletedTasks,
+    };
+  });
+
+  return {
+    totalOrganizations: orgs.length,
+    totalWorkers: workers.length,
+    activeWorkers: workers.filter((w) => w.isActive !== false).length,
+    inactiveWorkers: workers.filter((w) => w.isActive === false).length,
+    workersWithAssignedTasks: workers.filter((w) => tasks.some((t) => t.assignedToId === w.id)).length,
+    workersWithCompletedTasks: workers.filter((w) =>
+      tasks.some((t) => t.assignedToId === w.id && t.status === "completed")
+    ).length,
+    providers,
+  };
+}
+
+export async function listAdminWorkers(
+  session: StaffSession,
+  params: { q?: string; orgId?: string; status?: "all" | "active" | "inactive"; taskFilter?: "all" | "with_assigned" | "with_completed"; page?: number; pageSize?: number } = {}
+): Promise<PaginatedResult<WorkerWithStats>> {
+  if (session.role !== "admin") return { count: 0, page: 1, pageSize: 10, totalPages: 1, results: [] };
+  if (API_BASE) {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.orgId && params.orgId !== "all") qs.set("orgId", params.orgId);
+    if (params.status && params.status !== "all") qs.set("status", params.status);
+    if (params.taskFilter && params.taskFilter !== "all") qs.set("taskFilter", params.taskFilter);
+    if (params.page) qs.set("page", String(params.page));
+    if (params.pageSize) qs.set("pageSize", String(params.pageSize));
+    const res = await apiRequest<PaginatedResult<WorkerWithStats>>(`/admin/workers?${qs.toString()}`);
+    return res.ok ? res.data : { count: 0, page: 1, pageSize: 10, totalPages: 1, results: [] };
+  }
+
+  await wait(80);
+  const tasks = loadTasks();
+  let rows = loadUsers()
+    .filter((u) => u.role === "worker")
+    .map((u) => toWorkerWithStats(u, tasks));
+
+  if (params.orgId && params.orgId !== "all") {
+    rows = rows.filter((w) => w.orgId === params.orgId);
+  }
+  if (params.status === "active") rows = rows.filter((w) => w.isActive !== false);
+  if (params.status === "inactive") rows = rows.filter((w) => w.isActive === false);
+  if (params.taskFilter === "with_assigned") rows = rows.filter((w) => w.assignedTasksCount > 0);
+  if (params.taskFilter === "with_completed") rows = rows.filter((w) => w.completedTasksCount > 0);
+  if (params.q?.trim()) {
+    const q = params.q.trim().toLowerCase();
+    rows = rows.filter((w) =>
+      [w.name, w.username, w.email ?? "", w.phone ?? "", w.position ?? ""].some((v) =>
+        v.toLowerCase().includes(q)
+      )
+    );
+  }
+  rows.sort((a, b) => a.name.localeCompare(b.name));
+
+  const pageSize = Math.max(1, params.pageSize ?? 10);
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const page = Math.min(totalPages, Math.max(1, params.page ?? 1));
+  const start = (page - 1) * pageSize;
+  return {
+    count: rows.length,
+    page,
+    pageSize,
+    totalPages,
+    results: rows.slice(start, start + pageSize),
+  };
+}
+
+export async function getAdminWorkerDetail(
+  session: StaffSession,
+  workerId: string
+): Promise<{ worker: WorkerWithStats; tasks: WorkerTask[] } | null> {
+  if (session.role !== "admin") return null;
+  if (API_BASE) {
+    const res = await apiRequest<{ worker: WorkerWithStats; tasks: WorkerTask[] }>(
+      `/admin/workers/${encodeURIComponent(workerId)}`
+    );
+    return res.ok ? res.data : null;
+  }
+
+  await wait(80);
+  const u = loadUsers().find((x) => x.id === workerId && x.role === "worker");
+  if (!u) return null;
+  const allTasks = loadTasks();
+  return {
+    worker: toWorkerWithStats(u, allTasks),
+    tasks: allTasks.filter((t) => t.assignedToId === u.id).map(computeTaskOverdue),
+  };
+}
+
+export async function listAdminPasswordResets(session: StaffSession): Promise<PasswordResetRequestItem[]> {
+  if (session.role !== "admin") return [];
+  if (API_BASE) {
+    const res = await apiRequest<PasswordResetRequestItem[]>("/admin/password-resets?status=pending");
+    return res.ok ? res.data : [];
+  }
+  await wait(80);
+  return loadResets().filter((r) => r.status === "pending");
+}
+
+export async function dismissAdminPasswordReset(session: StaffSession, resetId: string): Promise<boolean> {
+  if (session.role !== "admin") return false;
+  if (API_BASE) {
+    const res = await apiRequest(`/admin/password-resets/${encodeURIComponent(resetId)}/dismiss`, {
+      method: "POST",
+    });
+    return res.ok;
+  }
+  const list = loadResets().map((r) =>
+    r.id === resetId ? { ...r, status: "dismissed" as const, resolvedBy: session.name, resolvedAt: new Date().toISOString() } : r
+  );
+  saveResets(list);
+  return true;
+}
+
+export async function listAdminAuditLogs(session: StaffSession): Promise<AuditLogEntry[]> {
+  if (session.role !== "admin") return [];
+  if (API_BASE) {
+    const res = await apiRequest<PaginatedResult<AuditLogEntry>>("/admin/audit-logs");
+    return res.ok ? res.data.results : [];
+  }
+  await wait(80);
+  return loadAudit();
+}
+
+/* ---------------- Service Provider Worker Management (Org-Isolated) ---------------- */
+
+export async function listProviderWorkers(
+  session: StaffSession,
+  params: { q?: string; status?: "all" | "active" | "inactive" } = {}
+): Promise<WorkerWithStats[]> {
+  if (session.role !== "provider" || !session.orgId) return [];
+  if (API_BASE) {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.status && params.status !== "all") qs.set("status", params.status);
+    const res = await apiRequest<WorkerWithStats[]>(`/provider/workers?${qs.toString()}`);
+    return res.ok ? res.data : [];
+  }
+
+  await wait(80);
+  const tasks = loadTasks();
+  let rows = loadUsers()
+    .filter((u) => u.role === "worker" && u.orgId === session.orgId)
+    .map((u) => toWorkerWithStats(u, tasks));
+
+  if (params.status === "active") rows = rows.filter((w) => w.isActive !== false);
+  if (params.status === "inactive") rows = rows.filter((w) => w.isActive === false);
+  if (params.q?.trim()) {
+    const q = params.q.trim().toLowerCase();
+    rows = rows.filter((w) =>
+      [w.name, w.username, w.position ?? "", w.email ?? "", w.phone ?? ""].some((v) =>
+        v.toLowerCase().includes(q)
+      )
+    );
+  }
+  return rows.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function createProviderWorker(
+  session: StaffSession,
+  input: { name: string; username: string; password: string; email?: string; phone?: string; position: string }
+): Promise<WorkerWithStats | Record<string, string>> {
+  if (session.role !== "provider" || !session.orgId) {
+    return { non_field_errors: "Your role cannot do this." };
+  }
+  if (API_BASE) {
+    const res = await apiRequest<WorkerWithStats>("/provider/workers", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) return res.error.fields ?? { non_field_errors: res.error.message || "Validation failed." };
+    return res.data;
+  }
+
+  await wait(150);
+  const users = loadUsers();
+  const errors: Record<string, string> = {};
+  if (!input.name.trim()) errors.name = "Enter the worker's full name.";
+  if (!input.username.trim()) errors.username = "Enter a unique username.";
+  else if (/\s/.test(input.username.trim())) errors.username = "Username cannot contain spaces.";
+  else if (users.some((u) => u.username.toLowerCase() === input.username.trim().toLowerCase())) {
+    errors.username = "This username is already taken.";
+  }
+  if (!input.position.trim()) errors.position = "Enter a worker position or job title.";
+  if (input.password.length < 8) errors.password = "Use at least 8 characters.";
+  if (input.email?.trim() && users.some((u) => u.email?.toLowerCase() === input.email!.trim().toLowerCase())) {
+    errors.email = "This email address is already in use.";
+  }
+  if (Object.keys(errors).length) return errors;
+
+  const orgName = loadOrgs().find((o) => o.id === session.orgId)?.name ?? session.orgId;
+  const worker: StoredUser = {
+    id: `u-w-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    name: input.name.trim(),
+    username: input.username.trim(),
+    email: input.email?.trim().toLowerCase() ?? "",
+    phone: input.phone?.trim() ?? "",
+    position: input.position.trim(),
+    role: "worker",
+    orgId: session.orgId,
+    isActive: true,
+    mustChangePassword: true,
+    createdAt: new Date().toISOString(),
+    lastLogin: null,
+    passwordHash: mockHashPassword(input.password),
+  };
+  saveUsers([...users, worker]);
+
+  const notifs = loadNotifications();
+  saveNotifications([
+    {
+      id: `n-${Date.now()}`,
+      recipientId: worker.id,
+      title: "Welcome to CivicShield",
+      message: `Your worker account for ${orgName} has been created. Please update your temporary password.`,
+      kind: "account_notice",
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    },
+    ...notifs,
+  ]);
+
+  recordMockAudit(session, "worker_created", "user", worker.id, {
+    username: worker.username,
+    position: worker.position,
+  });
+  return toWorkerWithStats(worker, loadTasks());
+}
+
+export async function getProviderWorkerDetail(
+  session: StaffSession,
+  workerId: string
+): Promise<{ worker: WorkerWithStats; tasks: WorkerTask[] } | null> {
+  if (session.role !== "provider" || !session.orgId) return null;
+  if (API_BASE) {
+    const res = await apiRequest<{ worker: WorkerWithStats; tasks: WorkerTask[] }>(
+      `/provider/workers/${encodeURIComponent(workerId)}`
+    );
+    return res.ok ? res.data : null;
+  }
+
+  await wait(80);
+  const u = loadUsers().find(
+    (x) => x.id === workerId && x.role === "worker" && x.orgId === session.orgId
+  );
+  if (!u) return null;
+  const tasks = loadTasks();
+  return {
+    worker: toWorkerWithStats(u, tasks),
+    tasks: tasks.filter((t) => t.assignedToId === u.id && t.orgId === session.orgId).map(computeTaskOverdue),
+  };
+}
+
+export async function updateProviderWorker(
+  session: StaffSession,
+  workerId: string,
+  patch: { name?: string; email?: string; phone?: string; position?: string; isActive?: boolean }
+): Promise<WorkerWithStats | string> {
+  if (session.role !== "provider" || !session.orgId) return "Your role cannot do this.";
+  if (API_BASE) {
+    const res = await apiRequest<WorkerWithStats>(`/provider/workers/${encodeURIComponent(workerId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) return res.error.message || "Could not update worker.";
+    return res.data;
+  }
+
+  await wait(120);
+  const users = loadUsers();
+  const worker = users.find(
+    (x) => x.id === workerId && x.role === "worker" && x.orgId === session.orgId
+  );
+  if (!worker) return "Worker not found.";
+  const wasActive = worker.isActive ?? true;
+  if (patch.name !== undefined) {
+    if (!patch.name.trim()) return "Enter the worker's full name.";
+    worker.name = patch.name.trim();
+  }
+  if (patch.position !== undefined) {
+    if (!patch.position.trim()) return "Enter a worker position or job title.";
+    worker.position = patch.position.trim();
+  }
+  if (patch.email !== undefined) {
+    const cleanEmail = patch.email.trim().toLowerCase();
+    if (cleanEmail && users.some((u) => u.id !== worker.id && u.email?.toLowerCase() === cleanEmail)) {
+      return "This email address is already in use.";
+    }
+    worker.email = cleanEmail;
+  }
+  if (patch.phone !== undefined) worker.phone = patch.phone.trim();
+  if (patch.isActive !== undefined) worker.isActive = patch.isActive;
+  saveUsers(users);
+
+  const action =
+    patch.isActive !== undefined && patch.isActive !== wasActive
+      ? worker.isActive
+        ? "worker_activated"
+        : "worker_deactivated"
+      : "worker_updated";
+  recordMockAudit(session, action, "user", worker.id, { username: worker.username, isActive: worker.isActive });
+  return toWorkerWithStats(worker, loadTasks());
+}
+
+export async function resetProviderWorkerPassword(
+  session: StaffSession,
+  workerId: string,
+  newPassword: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (session.role !== "provider" || !session.orgId) return { ok: false, error: "Your role cannot do this." };
+  if (API_BASE) {
+    const res = await apiRequest(`/provider/workers/${encodeURIComponent(workerId)}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ newPassword }),
+    });
+    if (!res.ok) return { ok: false, error: res.error.fields?.newPassword || res.error.message || "Reset failed." };
+    return { ok: true };
+  }
+
+  await wait(120);
+  if (newPassword.length < 8) return { ok: false, error: "Use at least 8 characters." };
+  const users = loadUsers();
+  const worker = users.find(
+    (x) => x.id === workerId && x.role === "worker" && x.orgId === session.orgId
+  );
+  if (!worker) return { ok: false, error: "Worker not found." };
+  worker.passwordHash = mockHashPassword(newPassword);
+  worker.mustChangePassword = true;
+  saveUsers(users);
+
+  const resets = loadResets().map((r) =>
+    r.userId === worker.id && r.status === "pending"
+      ? { ...r, status: "resolved" as const, resolvedBy: session.name, resolvedAt: new Date().toISOString() }
+      : r
+  );
+  saveResets(resets);
+
+  saveNotifications([
+    {
+      id: `n-${Date.now()}`,
+      recipientId: worker.id,
+      title: "Password reset",
+      message: "Your service provider reset your password. Please sign in and set a new personal password.",
+      kind: "account_notice",
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    },
+    ...loadNotifications(),
+  ]);
+  recordMockAudit(session, "password_reset_by_provider", "user", worker.id, { username: worker.username });
+  return { ok: true };
+}
+
+export async function listProviderTasks(session: StaffSession): Promise<WorkerTask[]> {
+  if (session.role !== "provider" || !session.orgId) return [];
+  if (API_BASE) {
+    const res = await apiRequest<WorkerTask[]>("/provider/tasks");
+    return res.ok ? res.data : [];
+  }
+
+  await wait(80);
+  return loadTasks()
+    .filter((t) => t.orgId === session.orgId)
+    .map(computeTaskOverdue);
+}
+
+export async function createProviderTask(
+  session: StaffSession,
+  input: {
+    title: string;
+    description?: string;
+    reportRef?: string;
+    assignedToId: string;
+    priority?: WorkerTaskPriority;
+    dueDate?: string | null;
+  }
+): Promise<WorkerTask | string> {
+  if (session.role !== "provider" || !session.orgId) return "Your role cannot do this.";
+  if (API_BASE) {
+    const res = await apiRequest<WorkerTask>("/provider/tasks", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) return res.error.message || "Could not create task.";
+    return res.data;
+  }
+
+  await wait(120);
+  if (!input.title.trim()) return "Enter a task title.";
+  const worker = loadUsers().find(
+    (u) => u.id === input.assignedToId && u.role === "worker" && u.orgId === session.orgId
+  );
+  if (!worker) return "Worker not found in your organization.";
+  if (worker.isActive === false) return "Cannot assign a task to an inactive worker.";
+
+  const orgName = loadOrgs().find((o) => o.id === session.orgId)?.name ?? session.orgId;
+  const now = new Date().toISOString();
+  const task: WorkerTask = {
+    id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    title: input.title.trim(),
+    description: input.description?.trim() ?? "",
+    reportRef: input.reportRef?.trim() ?? "",
+    orgId: session.orgId,
+    organizationName: orgName,
+    assignedToId: worker.id,
+    assignedToName: worker.name,
+    assignedToUsername: worker.username,
+    assignedByName: session.name,
+    status: "pending",
+    priority: input.priority ?? "medium",
+    dueDate: input.dueDate || null,
+    completedAt: null,
+    completionNotes: "",
+    isOverdue: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  saveTasks([task, ...loadTasks()]);
+  saveNotifications([
+    {
+      id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      recipientId: worker.id,
+      title: `New task assigned: ${task.title}`,
+      message: `You have been assigned '${task.title}' by ${session.name}.`,
+      kind: "task_assigned",
+      relatedTaskId: task.id,
+      isRead: false,
+      createdAt: now,
+    },
+    ...loadNotifications(),
+  ]);
+  recordMockAudit(session, "task_created", "task", task.id, { title: task.title, assignedTo: worker.username });
+  return computeTaskOverdue(task);
+}
+
+export async function listProviderPasswordResets(session: StaffSession): Promise<PasswordResetRequestItem[]> {
+  if (session.role !== "provider" || !session.orgId) return [];
+  if (API_BASE) {
+    const res = await apiRequest<PasswordResetRequestItem[]>("/provider/password-resets");
+    return res.ok ? res.data : [];
+  }
+  await wait(80);
+  return loadResets().filter(
+    (r) => r.status === "pending" && r.userRole === "worker" && r.orgId === session.orgId
+  );
+}
+
+/* ---------------- Worker Dashboard, Tasks, Notifications, Profile ---------------- */
+
+export async function getWorkerDashboard(session: StaffSession): Promise<WorkerDashboardData | null> {
+  if (session.role !== "worker") return null;
+  if (API_BASE) {
+    const res = await apiRequest<WorkerDashboardData>("/worker/dashboard");
+    return res.ok ? res.data : null;
+  }
+
+  await wait(100);
+  const users = loadUsers();
+  const me = users.find((u) => u.id === session.id || u.username === session.username);
+  if (!me) return null;
+  const tasks = loadTasks()
+    .filter((t) => t.assignedToId === me.id)
+    .map(computeTaskOverdue);
+  const notifications = loadNotifications()
+    .filter((n) => n.recipientId === me.id)
+    .map(({ recipientId: _r, ...rest }) => rest);
+
+  return {
+    profile: publicUser(me),
+    stats: {
+      assigned: tasks.length,
+      pending: tasks.filter((t) => t.status === "pending").length,
+      inProgress: tasks.filter((t) => t.status === "in_progress").length,
+      completed: tasks.filter((t) => t.status === "completed").length,
+      overdue: tasks.filter((t) => t.isOverdue).length,
+    },
+    tasks,
+    notifications,
+    unreadNotificationsCount: notifications.filter((n) => !n.isRead).length,
+  };
+}
+
+export async function updateWorkerTaskStatus(
+  session: StaffSession,
+  taskId: string,
+  status: WorkerTaskStatus,
+  completionNotes = ""
+): Promise<WorkerTask | string> {
+  if (session.role !== "worker") return "Your role cannot do this.";
+  if (API_BASE) {
+    const res = await apiRequest<WorkerTask>(`/worker/tasks/${encodeURIComponent(taskId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, completionNotes }),
+    });
+    if (!res.ok) return res.error.message || "Could not update task.";
+    return res.data;
+  }
+
+  await wait(120);
+  const tasks = loadTasks();
+  const task = tasks.find((t) => t.id === taskId && t.assignedToId === session.id);
+  if (!task) return "Task not found.";
+  if (task.status === "completed" && status !== "completed") {
+    return "Completed tasks cannot be reopened.";
+  }
+  const oldStatus = task.status;
+  task.status = status;
+  if (completionNotes.trim()) task.completionNotes = completionNotes.trim();
+  if (status === "completed" && !task.completedAt) task.completedAt = new Date().toISOString();
+  task.updatedAt = new Date().toISOString();
+  saveTasks(tasks);
+  recordMockAudit(session, "task_status_changed", "task", task.id, { from: oldStatus, to: status });
+  return computeTaskOverdue(task);
+}
+
+export async function markWorkerNotificationRead(session: StaffSession, notificationId: string): Promise<boolean> {
+  if (session.role !== "worker") return false;
+  if (API_BASE) {
+    const res = await apiRequest(`/worker/notifications/${encodeURIComponent(notificationId)}/read`, {
+      method: "POST",
+    });
+    return res.ok;
+  }
+  const list = loadNotifications().map((n) =>
+    n.id === notificationId && n.recipientId === session.id ? { ...n, isRead: true } : n
+  );
+  saveNotifications(list);
+  return true;
+}
+
+export async function markAllWorkerNotificationsRead(session: StaffSession): Promise<boolean> {
+  if (session.role !== "worker") return false;
+  if (API_BASE) {
+    const res = await apiRequest("/worker/notifications/read-all", { method: "POST" });
+    return res.ok;
+  }
+  const list = loadNotifications().map((n) =>
+    n.recipientId === session.id ? { ...n, isRead: true } : n
+  );
+  saveNotifications(list);
+  return true;
+}
+
+export async function updateWorkerProfile(
+  session: StaffSession,
+  patch: { phone?: string; email?: string }
+): Promise<StaffUser | string> {
+  if (session.role !== "worker") return "Your role cannot do this.";
+  if (API_BASE) {
+    const res = await apiRequest<StaffUser>("/worker/profile", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) return res.error.fields?.email || res.error.message || "Could not update profile.";
+    const updatedSession = { ...session, phone: res.data.phone, email: res.data.email };
+    setSession(updatedSession);
+    return res.data;
+  }
+
+  await wait(120);
+  const users = loadUsers();
+  const me = users.find((u) => u.id === session.id && u.role === "worker");
+  if (!me) return "Worker not found.";
+  if (patch.email !== undefined) {
+    const cleanEmail = patch.email.trim().toLowerCase();
+    if (cleanEmail && users.some((u) => u.id !== me.id && u.email?.toLowerCase() === cleanEmail)) {
+      return "This email address is already in use.";
+    }
+    me.email = cleanEmail;
+  }
+  if (patch.phone !== undefined) me.phone = patch.phone.trim();
+  saveUsers(users);
+  setSession({ ...session, phone: me.phone, email: me.email });
+  recordMockAudit(session, "worker_profile_updated", "user", me.id);
+  return publicUser(me);
 }
 
 /* ---------------- Public issues page (mock) ---------------- */
 
-/** A report becomes public once the administration has reviewed it. Unreviewed, incomplete and duplicate reports stay private. */
 const PUBLIC_STATUSES: Status[] = ["under_review", "assigned", "in_progress", "resolution_submitted", "returned", "closed"];
 
 function toIssue(r: Report): PublicIssue {

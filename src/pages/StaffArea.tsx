@@ -47,6 +47,16 @@ export default function StaffReports() {
   useEffect(() => { if (session) listStaffReports(session).then(setReports); }, [session]);
 
   if (!session) return null;
+  if (session.role === "worker") {
+    return (
+      <p>
+        {t("Workers use the dedicated Worker Dashboard.")}{" "}
+        <Link className="link" to="/staff/worker">
+          {t("Go to my dashboard")}
+        </Link>
+      </p>
+    );
+  }
   const admin = session.role === "admin";
   const filters = admin ? ADMIN_FILTERS : PROVIDER_FILTERS;
   const active = filters.find((f) => f.key === filterKey) ?? filters[0];
