@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     # Third-party apps
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "drf_spectacular",
 
@@ -266,9 +267,12 @@ SIMPLE_JWT = {
 
     "ROTATE_REFRESH_TOKENS": True,
 
-    "BLACKLIST_AFTER_ROTATION": False,
+    "BLACKLIST_AFTER_ROTATION": True,
 
     "AUTH_HEADER_TYPES": ("Bearer",),
+
+    "USER_ID_FIELD": "id",
+    "USER_ID_CLAIM": "user_id",
 
 }
 
@@ -296,6 +300,8 @@ SPECTACULAR_SETTINGS = {
 # =====================================================
 # CORS CONFIGURATION
 # =====================================================
+
+CORS_ALLOW_CREDENTIALS = True
 
 CORS_ALLOWED_ORIGINS = [
 
