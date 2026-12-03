@@ -2,3 +2,13 @@ node_modules
 dist
 .env
 .env.local
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/db.sqlite3
+backend/private_uploads/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/**/migrations/__pycache__/

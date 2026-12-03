@@ -1,0 +1,37 @@
+from django.urls import path
+from .views import (
+    AdminAnnouncementDetailView, AdminAnnouncementListCreateView, AdminReportDeleteView, AuditLogListView, DashboardStatsView, FileDownloadView,
+    MapPointsView, NotificationListView, OrganizationListCreateView, PublicChatView,
+    OrganizationDetailView,
+    PublicAnnouncementListView, PublicClarificationView, PublicFeedbackView, PublicIssuesView, PublicReportCreateView, PublicReportTrackView,
+    PublicWithdrawView, ResolutionSubmitView, StaffReportActionsView, StaffReportDetailView,
+    StaffReportsView, StaffUserDetailView, StaffUserListCreateView,
+)
+
+urlpatterns = [
+    path("public/reports", PublicReportCreateView.as_view(), name="public-report-create"),
+    path("public/reports/track", PublicReportTrackView.as_view(), name="public-report-track"),
+    path("public/reports/clarification", PublicClarificationView.as_view(), name="public-clarification"),
+    path("public/reports/feedback", PublicFeedbackView.as_view(), name="public-feedback"),
+    path("public/reports/withdraw", PublicWithdrawView.as_view(), name="public-withdraw"),
+    path("public/issues", PublicIssuesView.as_view(), name="public-issues"),
+    path("public/announcements", PublicAnnouncementListView.as_view(), name="public-announcements"),
+    path("public/chat", PublicChatView.as_view(), name="public-chat"),
+    path("files/download", FileDownloadView.as_view(), name="file-download"),
+    path("staff/reports", StaffReportsView.as_view(), name="staff-reports"),
+    path("staff/reports/<str:report_id>", StaffReportDetailView.as_view(), name="staff-report-detail"),
+    path("staff/reports/<str:report_id>/actions", StaffReportActionsView.as_view(), name="staff-report-actions"),
+    path("staff/reports/<str:report_id>/resolution", ResolutionSubmitView.as_view(), name="staff-report-resolution"),
+    path("staff/dashboard/stats", DashboardStatsView.as_view(), name="dashboard-stats"),
+    path("staff/dashboard/map-points", MapPointsView.as_view(), name="dashboard-map-points"),
+    path("staff/notifications", NotificationListView.as_view(), name="notifications"),
+    path("staff/notifications/<int:notification_id>/read", NotificationListView.as_view(), name="notification-read"),
+    path("staff/audit-logs", AuditLogListView.as_view(), name="audit-logs"),
+    path("admin/organizations", OrganizationListCreateView.as_view(), name="organizations"),
+    path("admin/announcements", AdminAnnouncementListCreateView.as_view(), name="admin-announcements"),
+    path("admin/announcements/<int:announcement_id>", AdminAnnouncementDetailView.as_view(), name="admin-announcement-detail"),
+    path("admin/organizations/<int:organization_id>", OrganizationDetailView.as_view(), name="organization-detail"),
+    path("admin/users", StaffUserListCreateView.as_view(), name="staff-users"),
+    path("admin/users/<int:user_id>", StaffUserDetailView.as_view(), name="staff-user-detail"),
+    path("admin/reports/<str:report_id>", AdminReportDeleteView.as_view(), name="admin-report-delete"),
+]

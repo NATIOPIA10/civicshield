@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { createOrganization, getSession, listAllReportsForDashboard, listStaffUsers } from "../api/client";
+import { createOrganization, getSession, listAllReportsForDashboard, listStaffUsers, setOrganizationActive } from "../api/client";
 import { CATEGORY_ICON, Icon } from "../components/icons";
 import StatCard from "../components/StatCard";
 import { Alert, PageHeader } from "../components/ui";
@@ -8,6 +8,7 @@ import { CATEGORIES, CategoryId, Report, StaffUser } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
 import { useTranslation } from "react-i18next";
+import { sessionPortalPath } from "../portalRoutes";
 
 const AVATAR = ["bg-civic-soft text-civic-dark", "bg-info-soft text-info", "bg-signal-soft text-signal", "bg-alert-soft text-alert"];
 
@@ -15,22 +16,29 @@ export default function OrganizationsPage() {
   const { t } = useTranslation("staff");
   usePageTitle(t("Organizations"));
   const session = getSession();
-  const { orgs, reload, loaded } = useOrganizations();
+  const { orgs, reload, loaded, error: organizationsError } = useOrganizations();
   const [users, setUsers] = useState<StaffUser[] | null>(null);
   const [reports, setReports] = useState<Report[] | null>(null);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<CategoryId>("electricity");
   const [msg, setMsg] = useState("");
   const [ok, setOk] = useState("");
+  const [loadError, setLoadError] = useState("");
 
   const refresh = () => {
-    listStaffUsers().then(setUsers);
-    if (session) listAllReportsForDashboard(session).then(setReports);
+    Promise.all([
+      listStaffUsers(),
+      session ? listAllReportsForDashboard(session) : Promise.resolve([]),
+    ]).then(([staff, reportRows]) => {
+      setUsers(staff);
+      setReports(reportRows);
+      setLoadError("");
+    }).catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "Organization data could not be loaded."));
   };
   useEffect(refresh, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!session || session.role !== "admin") {
-    return <p>{t("This page is for city administrators.")} <Link className="link" to="/staff">{t("Sign in")}</Link></p>;
+    return <p>{t("This page is for city administrators.")} <Link className="link" to={session ? sessionPortalPath(session) : "/staff"}>{t("Sign in")}</Link></p>;
   }
 
   const add = async (e: FormEvent) => {
@@ -45,17 +53,34 @@ export default function OrganizationsPage() {
     refresh();
   };
 
+  const toggleOrganization = async (orgId: string, isActive: boolean) => {
+    setMsg("");
+    setOk("");
+    const result = await setOrganizationActive(orgId, isActive);
+    if (typeof result === "string") {
+      setMsg(t(result));
+      return;
+    }
+    setOk(t("Organization status updated."));
+    reload();
+    refresh();
+  };
+
   const ready = loaded && users !== null && reports !== null; // show numbers only once all of them are known
   const userList = users ?? [];
   const reportList = reports ?? [];
-  const covered = CATEGORIES.filter((c) => orgs.some((o) => o.category === c.id));
-  const uncovered = CATEGORIES.filter((c) => !orgs.some((o) => o.category === c.id));
+  const activeOrganizations = orgs.filter((organization) => organization.isActive !== false);
+  const covered = CATEGORIES.filter((c) => activeOrganizations.some((o) => o.categories?.includes(c.id) ?? o.category === c.id));
+  const uncovered = CATEGORIES.filter((c) => !activeOrganizations.some((o) => o.categories?.includes(c.id) ?? o.category === c.id));
   const providers = userList.filter((u) => u.role === "provider").length;
   const assigned = reportList.filter((r) => r.orgId).length;
 
   return (
     <div>
       <PageHeader title={t("Organizations")} subtitle={t("Institutions that receive and resolve reports.")} />
+      {(organizationsError || loadError) && <p role="alert" className="mb-4 text-sm text-alert">{organizationsError || loadError}</p>}
+      {msg && <div className="mb-4"><Alert tone="error" role="alert">{msg}</Alert></div>}
+      {ok && <div className="mb-4"><Alert tone="success" role="status">{ok}</Alert></div>}
 
       {ready && (
         <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -107,7 +132,10 @@ export default function OrganizationsPage() {
                         {t(o.name).charAt(0).toUpperCase()}
                       </span>
                       <div className="min-w-0">
-                        <h3 className="font-semibold leading-snug">{t(o.name)}</h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-semibold leading-snug">{t(o.name)}</h3>
+                          <span className={`pill ${o.isActive === false ? "bg-alert-soft text-alert" : "bg-civic-soft text-civic-dark"}`}>{t(o.isActive === false ? "Inactive" : "Active")}</span>
+                        </div>
                         <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-muted">
                           <Icon name={CATEGORY_ICON[o.category]} className="h-4 w-4 text-civic" />
                           {t("Handles")} <span className="font-medium text-ink">{label ? t(label) : ""}</span>
@@ -124,6 +152,13 @@ export default function OrganizationsPage() {
                         <dd className="mt-1 text-2xl font-bold tracking-tight">{reportList.filter((r) => r.orgId === o.id).length}</dd>
                       </div>
                     </dl>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm mt-4"
+                      onClick={() => void toggleOrganization(o.id, o.isActive === false)}
+                    >
+                      {t(o.isActive === false ? "Reactivate organization" : "Deactivate organization")}
+                    </button>
                   </article>
                 );
               })}
@@ -140,8 +175,6 @@ export default function OrganizationsPage() {
           <select id="ocat" value={category} onChange={(e) => setCategory(e.target.value as CategoryId)} className="input mt-1">
             {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{t(c.label)}</option>)}
           </select>
-          {msg && <div className="mt-4"><Alert tone="error" role="alert">{msg}</Alert></div>}
-          {ok && <div className="mt-4"><Alert tone="success" role="status">{ok}</Alert></div>}
           <button className="btn btn-primary mt-5 w-full">{t("Add organization")}</button>
         </form>
       </div>

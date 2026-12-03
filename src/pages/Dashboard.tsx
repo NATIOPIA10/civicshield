@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { devSeedDemoReports, getSession, listAllReportsForDashboard } from "../api/client";
+import { devSeedDemoReports, getSession, isMockApi, listAllReportsForDashboard } from "../api/client";
 import { OVERDUE_DAYS, computeStats } from "../analytics";
 import { Gauge, HBar, PillBars } from "../components/charts";
 import StatCard from "../components/StatCard";
@@ -12,12 +12,13 @@ import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { sessionPortalPath } from "../portalRoutes";
 
 const fmt = (n: number | null, unit: string, t: TFunction<"staff">, digits = 1) =>
   n === null ? t("No data yet") : `${n.toFixed(digits)} ${t(unit)}`;
 const AVATAR = ["bg-civic-soft text-civic-dark", "bg-info-soft text-info", "bg-signal-soft text-signal", "bg-alert-soft text-alert"];
-const IN_PROGRESS: Status[] = ["assigned", "in_progress", "resolution_submitted", "returned"];
-const PENDING: Status[] = ["submitted", "under_review"];
+const IN_PROGRESS: Status[] = ["assigned", "work_planning", "in_progress", "pending_inspection", "resolution_submitted", "more_evidence_required", "returned", "reopened"];
+const PENDING: Status[] = ["submitted", "under_review", "needs_clarification", "accepted"];
 
 function Panel({ title, action, className = "", children }: { title: string; action?: ReactNode; className?: string; children: ReactNode }) {
   return (
@@ -35,9 +36,14 @@ export default function Dashboard() {
   const { t } = useTranslation("staff");
   usePageTitle(t("Dashboard"));
   const session = getSession();
+  const reportsPath = session ? sessionPortalPath(session, "reports") : "/city-admin/reports";
+  const organizationsPath = session ? sessionPortalPath(session, "organizations") : "/city-admin/organizations";
   const { orgs } = useOrganizations();
   const [reports, setReports] = useState<Report[] | null>(null);
-  useEffect(() => { if (session) listAllReportsForDashboard(session).then(setReports); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [loadError, setLoadError] = useState("");
+  useEffect(() => {
+    if (session) listAllReportsForDashboard(session).then(setReports).catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "Dashboard reports could not be loaded."));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [range, setRange] = useState("all");
   const [cat, setCat] = useState<CategoryId | "all">("all");
@@ -56,10 +62,11 @@ export default function Dashboard() {
   if (!session || session.role !== "admin") {
     return <p>{t("The dashboard is for city administrators.")} <Link className="link" to="/staff">{t("Sign in")}</Link></p>;
   }
+  if (loadError) return <p role="alert" className="text-alert">{loadError}</p>;
   if (!reports || !filtered || !stats) return <p className="text-muted">{t("Loading...")}</p>;
 
   const count = (list: Status[]) => list.reduce((n, s) => n + (stats.byStatus[s] ?? 0), 0);
-  const closed = stats.byStatus.closed ?? 0;
+  const closed = stats.closed;
   const progress = count(IN_PROGRESS);
   const pending = count(PENDING);
   const others = stats.total - closed - progress - pending; // incomplete and duplicate
@@ -74,7 +81,7 @@ export default function Dashboard() {
           <h1 className="text-3xl font-bold tracking-tight md:text-4xl">{t("Dashboard")}</h1>
           <p className="mt-1 text-muted">{t("Track how reports are moving and where help is needed.")}</p>
         </div>
-        {import.meta.env.DEV && (
+        {import.meta.env.DEV && isMockApi && (
           <button onClick={async () => { await devSeedDemoReports(); setReports(await listAllReportsForDashboard(session)); }} className="text-xs text-muted underline">
             {t("Dev only: add 24 sample reports")}
           </button>
@@ -118,10 +125,10 @@ export default function Dashboard() {
       ) : (
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-12">
           <dl className="grid gap-4 md:col-span-2 md:grid-cols-2 xl:col-span-12 xl:grid-cols-4">
-            <StatCard hero label={t("Total reports")} value={String(stats.total)} hint={t("Everything in this view")} to="/staff" />
-            <StatCard label={t("Open reports")} value={String(stats.open)} hint={t("Not yet closed")} to="/staff" />
-            <StatCard label={t("Overdue (open over {{days}} days)", { days: OVERDUE_DAYS })} value={String(stats.overdue)} hint={t("Open too long. Follow these up")} to="/staff" danger={stats.overdue > 0} />
-            <StatCard label={t("Closed reports")} value={String(stats.closed)} hint={t("Solved and checked")} to="/staff?filter=closed" />
+            <StatCard hero label={t("Total reports")} value={String(stats.total)} hint={t("Everything in this view")} to={reportsPath} />
+            <StatCard label={t("Open reports")} value={String(stats.open)} hint={t("Not yet closed")} to={reportsPath} />
+            <StatCard label={t("Overdue (open over {{days}} days)", { days: OVERDUE_DAYS })} value={String(stats.overdue)} hint={t("Open too long. Follow these up")} to={reportsPath} danger={stats.overdue > 0} />
+            <StatCard label={t("Closed reports")} value={String(stats.closed)} hint={t("Solved and checked")} to={`${reportsPath}?filter=closed`} />
           </dl>
 
           <Panel title={t("New reports per week (last 8 weeks)")} className="md:col-span-2 xl:col-span-6">
@@ -143,7 +150,7 @@ export default function Dashboard() {
             <p className="mt-3 text-xs text-muted">
               {t("Template-based summary built only from the figures on this page. It does not explain causes or judge any institution.")}
             </p>
-            <Link to="/staff" className="btn btn-primary mt-auto self-start">
+            <Link to={reportsPath} className="btn btn-primary mt-auto self-start">
               <Icon name="clipboard" className="h-5 w-5" /> {t("View reports")}
             </Link>
           </Panel>
@@ -168,7 +175,7 @@ export default function Dashboard() {
           <Panel
             title={t("Workload by organization (open reports)")}
             className="md:col-span-2 xl:col-span-5"
-            action={<Link to="/staff/organizations" className="btn btn-secondary btn-sm">{t("Manage organizations")}</Link>}
+            action={<Link to={organizationsPath} className="btn btn-secondary btn-sm">{t("Manage organizations")}</Link>}
           >
             {orgs.length === 0 ? (
               <p className="text-sm text-muted">{t("No organizations yet.")}</p>
@@ -232,7 +239,7 @@ export default function Dashboard() {
               {(Object.keys(stats.byStatus) as Status[]).map((s) => (
                 <li key={s}>
                   <div className="flex items-center justify-between gap-3">
-                    <span className={`pill ${s === "closed" ? "bg-civic-soft text-civic-dark" : s === "returned" || s === "incomplete" ? "bg-alert-soft text-alert" : s === "in_progress" || s === "resolution_submitted" ? "bg-signal-soft text-signal" : s === "under_review" || s === "assigned" ? "bg-info-soft text-info" : "bg-line text-ink"}`}>{t(STATUS_LABEL[s])}</span>
+                    <span className={`pill ${["closed", "resolved"].includes(s) ? "bg-civic-soft text-civic-dark" : ["returned", "incomplete", "needs_clarification", "more_evidence_required", "rejected", "reopened"].includes(s) ? "bg-alert-soft text-alert" : ["in_progress", "resolution_submitted", "pending_inspection"].includes(s) ? "bg-signal-soft text-signal" : ["under_review", "assigned", "accepted", "work_planning"].includes(s) ? "bg-info-soft text-info" : "bg-line text-ink"}`}>{t(STATUS_LABEL[s])}</span>
                     <span className="text-sm font-semibold">{stats.byStatus[s] ?? 0}</span>
                   </div>
                   <div className="mt-2"><HBar value={stats.byStatus[s] ?? 0} max={maxStatus} /></div>

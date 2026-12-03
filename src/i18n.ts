@@ -1,6 +1,6 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import type { FlatNamespace, KeyPrefix } from "i18next";
+import type { TOptions } from "i18next";
 
 export const SUPPORTED_LANGS = ["en", "om", "am", "drs"] as const;
 export type SupportedLang = (typeof SUPPORTED_LANGS)[number];
@@ -51,13 +51,8 @@ i18n.on("languageChanged", (language) => {
   }
 });
 
-// Typed translation helper: t<"common">("nav.issues") with key completion.
-export function t<NS extends FlatNamespace | string, K extends KeyPrefix<FlatNamespace, NS>>(
-  ns: NS,
-  key: K & string,
-  options?: Parameters<i18n.t>[2],
-) {
-  return i18n.t(key as any, { ns, ...options }) as unknown as string;
+export function t(ns: string, key: string, options?: TOptions) {
+  return i18n.t(key, { ...options, ns });
 }
 
 export { i18n };

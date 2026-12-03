@@ -4,11 +4,14 @@ import { Link } from "react-router-dom";
 import { isOpen } from "../analytics";
 import { CATEGORIES, Report, STATUS_LABEL } from "../types";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router-dom";
 
 const DILLA: [number, number] = [6.4089, 38.31];
 
 export default function ReportMap({ reports }: { reports: Report[] }) {
   const { t } = useTranslation("staff");
+  const { pathname } = useLocation();
+  const reportBase = pathname.startsWith("/institution") ? "/institution/reports" : "/city-admin/reports";
   const located = reports.filter((r) => r.lat !== undefined && r.lng !== undefined);
   return (
     <div>
@@ -28,7 +31,7 @@ export default function ReportMap({ reports }: { reports: Report[] }) {
               <p className="font-mono">{r.id}</p>
               <p>{t(CATEGORIES.find((c) => c.id === r.category)?.label ?? "")}</p>
               <p>{t(STATUS_LABEL[r.status])}</p>
-              <Link to={`/staff/report/${r.id}`}>{t("Open report")}</Link>
+              <Link to={`${reportBase}/${encodeURIComponent(r.id)}`}>{t("Open report")}</Link>
             </Popup>
           </CircleMarker>
         ))}

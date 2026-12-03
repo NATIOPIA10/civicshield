@@ -8,6 +8,7 @@ import { CATEGORIES, CategoryId, Report, STATUS_LABEL, Status } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
 import { useTranslation } from "react-i18next";
+import { sessionPortalPath } from "../portalRoutes";
 
 interface Filter { key: string; label: string; hint: string; statuses: Status[] | null; attention?: boolean }
 
@@ -15,16 +16,17 @@ interface Filter { key: string; label: string; hint: string; statuses: Status[] 
 const ADMIN_FILTERS: Filter[] = [
   { key: "all", label: "All reports", hint: "Everything", statuses: null },
   { key: "new", label: "To review", hint: "New, not yet looked at", statuses: ["submitted"], attention: true },
-  { key: "assign", label: "Ready to assign", hint: "Reviewed, needs an organization", statuses: ["under_review"], attention: true },
-  { key: "approve", label: "Awaiting approval", hint: "Provider finished. Check the evidence", statuses: ["resolution_submitted"], attention: true },
-  { key: "closed", label: "Closed", hint: "Solved or ended", statuses: ["closed", "incomplete", "duplicate"] },
+  { key: "assign", label: "Ready to assign", hint: "Accepted reports needing a work order", statuses: ["accepted", "reopened"], attention: true },
+  { key: "clarify", label: "Needs clarification", hint: "Waiting for a citizen response", statuses: ["needs_clarification"], attention: true },
+  { key: "approve", label: "Awaiting inspection", hint: "Provider submitted work for review", statuses: ["pending_inspection", "resolution_submitted"], attention: true },
+  { key: "closed", label: "Closed", hint: "Resolved or ended", statuses: ["resolved", "rejected", "duplicate_linked", "withdrawn", "closed", "incomplete", "duplicate"] },
 ];
 const PROVIDER_FILTERS: Filter[] = [
   { key: "all", label: "All assigned", hint: "Everything given to you", statuses: null },
-  { key: "start", label: "To start", hint: "Assigned, work not started", statuses: ["assigned"], attention: true },
-  { key: "doing", label: "In progress", hint: "Being worked on, or sent back", statuses: ["in_progress", "returned"], attention: true },
-  { key: "wait", label: "Waiting for approval", hint: "You submitted the result", statuses: ["resolution_submitted"] },
-  { key: "closed", label: "Closed", hint: "Finished", statuses: ["closed"] },
+  { key: "start", label: "To start", hint: "Assignments awaiting work", statuses: ["work_planning", "assigned"], attention: true },
+  { key: "doing", label: "In progress", hint: "Work or requested correction", statuses: ["in_progress", "more_evidence_required", "returned"], attention: true },
+  { key: "wait", label: "Waiting for inspection", hint: "You submitted the result", statuses: ["pending_inspection", "resolution_submitted"] },
+  { key: "closed", label: "Closed", hint: "Finished", statuses: ["resolved", "closed"] },
 ];
 
 const AVATAR = ["bg-civic-soft text-civic-dark", "bg-info-soft text-info", "bg-signal-soft text-signal", "bg-alert-soft text-alert"];
@@ -35,6 +37,7 @@ export default function StaffReports() {
   usePageTitle(t("Reports"));
   const [session] = useState(getSession);
   const [reports, setReports] = useState<Report[] | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [params] = useSearchParams();
   const q = (params.get("q") ?? "").trim();
   const filterParam = params.get("filter");
@@ -44,10 +47,13 @@ export default function StaffReports() {
   const [org, setOrg] = useState("all");
   const [view, setView] = useState<"list" | "map">("list");
   const { orgs, orgName } = useOrganizations();
-  useEffect(() => { if (session) listStaffReports(session).then(setReports); }, [session]);
+  useEffect(() => {
+    if (session) listStaffReports(session).then(setReports).catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "Reports could not be loaded."));
+  }, [session]);
 
   if (!session) return null;
   const admin = session.role === "admin";
+  const reportsPath = sessionPortalPath(session, "reports");
   const filters = admin ? ADMIN_FILTERS : PROVIDER_FILTERS;
   const active = filters.find((f) => f.key === filterKey) ?? filters[0];
   const countOf = (f: Filter) => (reports ?? []).filter((r) => !f.statuses || f.statuses.includes(r.status)).length;
@@ -72,8 +78,9 @@ export default function StaffReports() {
           ? t("Review new reports, assign them to an organization, and close them once the evidence is checked.")
           : t("Reports given to your organization. Start the work, then submit what you did with a photo.")}
       />
+      {loadError && <p role="alert" className="mb-4 text-sm text-alert">{loadError}</p>}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" role="group" aria-label={t("Show reports")}>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6" role="group" aria-label={t("Show reports")}>
         {filters.map((f) => {
           const n = reports === null ? null : countOf(f);
           const selected = f.key === active.key;
@@ -105,7 +112,7 @@ export default function StaffReports() {
 
       {q && (
         <p className="mt-6 text-sm text-muted" aria-live="polite">
-          {t("Showing reports that match “{{query}}”.", { query: q })} <Link to="/staff" className="link">{t("Clear search")}</Link>
+          {t("Showing reports that match “{{query}}”.", { query: q })} <Link to={reportsPath} className="link">{t("Clear search")}</Link>
         </p>
       )}
 
@@ -170,7 +177,7 @@ export default function StaffReports() {
                 const name = orgName(r.orgId);
                 return (
                   <tr key={r.id} className="border-t border-line hover:bg-paper">
-                    <td className="px-5 py-3.5 font-mono"><Link className="link" to={`/staff/report/${r.id}`}>{r.id}</Link></td>
+                    <td className="px-5 py-3.5 font-mono"><Link className="link" to={`${reportsPath}/${encodeURIComponent(r.id)}`}>{r.id}</Link></td>
                     <td className="px-5 py-3.5">
                       <span className="flex items-center gap-2.5">
                         <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-civic-soft text-civic"><Icon name={CATEGORY_ICON[r.category]} className="h-4 w-4" /></span>
@@ -179,7 +186,7 @@ export default function StaffReports() {
                     </td>
                     <td className="px-5 py-3.5">{r.area}</td>
                     <td className="px-5 py-3.5">
-                      <span className={`pill ${r.status === "closed" ? "bg-civic-soft text-civic-dark" : r.status === "returned" || r.status === "incomplete" ? "bg-alert-soft text-alert" : r.status === "in_progress" || r.status === "resolution_submitted" ? "bg-signal-soft text-signal" : r.status === "under_review" || r.status === "assigned" ? "bg-info-soft text-info" : "bg-line text-ink"}`}>
+                      <span className={`pill ${["closed", "resolved"].includes(r.status) ? "bg-civic-soft text-civic-dark" : ["returned", "incomplete", "needs_clarification", "more_evidence_required", "rejected", "reopened"].includes(r.status) ? "bg-alert-soft text-alert" : ["in_progress", "resolution_submitted", "pending_inspection"].includes(r.status) ? "bg-signal-soft text-signal" : ["under_review", "assigned", "accepted", "work_planning"].includes(r.status) ? "bg-info-soft text-info" : "bg-line text-ink"}`}>
                         {t(STATUS_LABEL[r.status])}
                       </span>
                     </td>

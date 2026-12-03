@@ -50,10 +50,12 @@ export default function ReportForm() {
   const fromLink = params.get("category");
   const [category, setCategory] = useState<CategoryId | "">(CATEGORIES.some((c) => c.id === fromLink) ? (fromLink as CategoryId) : "");
   const [description, setDescription] = useState("");
+  const [title, setTitle] = useState("");
   const [area, setArea] = useState("");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [photo, setPhoto] = useState<PhotoValue | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
   const [geoMsg, setGeoMsg] = useState("");
   const [done, setDone] = useState<{ reportId: string; trackingCode: string } | null>(null);
@@ -74,22 +76,30 @@ export default function ReportForm() {
     e.preventDefault();
     const err: Record<string, string> = {};
     if (!category) err.category = t("Choose the type of problem.");
+    if (title.trim().length < 5 || title.trim().length > 120) err.title = t("Enter a short title between 5 and 120 characters.");
     if (description.trim().length < MIN_DESCRIPTION) err.description = t("Describe the problem in at least 20 characters.");
     if (!area.trim()) err.area = t("Say where the problem is, such as a street, kebele or landmark.");
     setErrors(err);
     if (Object.keys(err).length) return;
     setBusy(true);
-    const photoData = photo ? (await photo.data) ?? undefined : undefined;
-    const res = await submitReport({
-      category: category as CategoryId,
-      description: description.trim(),
-      area: area.trim(),
-      ...(coords ?? {}),
-      photoName: photo?.name,
-      photoData,
-    });
-    setBusy(false);
-    setDone(res);
+    setServerError("");
+    try {
+      const photoData = photo ? (await photo.data) ?? undefined : undefined;
+      const res = await submitReport({
+        title: title.trim(),
+        category: category as CategoryId,
+        description: description.trim(),
+        area: area.trim(),
+        ...(coords ?? {}),
+        photoName: photo?.name,
+        photoData,
+      });
+      setDone(res);
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : t("The report could not be sent. Please try again."));
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (done) {
@@ -139,6 +149,7 @@ export default function ReportForm() {
       {Object.keys(errors).length > 0 && (
         <div className="mb-6"><Alert tone="error" role="alert">{t("Please check the fields marked below, then send again.")}</Alert></div>
       )}
+      {serverError && <div className="mb-6"><Alert tone="error" role="alert">{serverError}</Alert></div>}
 
       <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         <div className="grid gap-6">
@@ -167,6 +178,10 @@ export default function ReportForm() {
           </Section>
 
           <Section n={2} title={t("Describe the problem")}>
+            <label htmlFor="title" className="block text-sm font-semibold">{t("Short title")}</label>
+            <p className="mt-1 text-sm text-muted">{t("Summarize the problem in a few words.")}</p>
+            <input id="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="input mt-2" />
+            {err("title")}
             <label htmlFor="desc" className="block text-sm font-semibold">{t("What is happening?")}</label>
             <p className="mt-1 text-sm text-muted">{t("Say what is wrong, since when, and anything that helps the team find it.")}</p>
             <textarea id="desc" rows={5} value={description} onChange={(e) => setDescription(e.target.value)} className="input mt-2" />

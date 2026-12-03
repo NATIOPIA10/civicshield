@@ -5,7 +5,8 @@ export const OVERDUE_DAYS = 7;
 const DAY = 86400000;
 const HOUR = 3600000;
 
-export const isOpen = (s: Status) => s !== "closed" && s !== "duplicate";
+const TERMINAL: Status[] = ["closed", "duplicate", "resolved", "rejected", "duplicate_linked", "withdrawn"];
+export const isOpen = (s: Status) => !TERMINAL.includes(s);
 
 export interface Stats {
   total: number;
@@ -32,7 +33,7 @@ export function computeStats(reports: Report[], now = Date.now()): Stats {
     return t ? [(+new Date(t) - +new Date(r.createdAt)) / HOUR] : [];
   });
   const resolution = reports.flatMap((r) => {
-    const t = at(r, "closed");
+    const t = at(r, "resolved") ?? at(r, "closed");
     return t ? [(+new Date(t) - +new Date(r.createdAt)) / DAY] : [];
   });
   const ratings = reports.flatMap((r) => (r.feedback ? [r.feedback.rating] : []));
@@ -61,8 +62,8 @@ export function computeStats(reports: Report[], now = Date.now()): Stats {
   return {
     total: reports.length,
     open: open.length,
-    overdue: open.filter((r) => now - +new Date(r.createdAt) > OVERDUE_DAYS * DAY).length,
-    closed: byStatus.closed ?? 0,
+    overdue: open.filter((r) => r.overdue ?? (now - +new Date(r.createdAt) > OVERDUE_DAYS * DAY)).length,
+    closed: (byStatus.closed ?? 0) + (byStatus.resolved ?? 0),
     avgFirstReviewHours: avg(firstReview),
     avgResolutionDays: avg(resolution),
     avgRating: avg(ratings),

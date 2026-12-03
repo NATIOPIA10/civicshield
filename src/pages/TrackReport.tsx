@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { devAdvanceReport, submitFeedback, trackReport } from "../api/client";
+import { devAdvanceReport, isMockApi, respondToClarification, submitFeedback, trackReport } from "../api/client";
 import { CATEGORY_ICON, Icon } from "../components/icons";
 import ProgressSteps, { stageIndex } from "../components/ProgressSteps";
 import Timeline from "../components/Timeline";
@@ -26,23 +26,50 @@ export default function TrackReport() {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState("");
+  const [clarification, setClarification] = useState("");
 
   const lookup = async (e?: FormEvent) => {
     e?.preventDefault();
     setBusy(true);
     setMsg("");
-    const res = await trackReport(id, code);
-    setBusy(false);
-    setView(res);
-    if (!res) setMsg(t("No report matches that Report ID and tracking code. Check both and try again."));
+    try {
+      const res = await trackReport(id, code);
+      setView(res);
+      if (!res) setMsg(t("No report matches that Report ID and tracking code. Check both and try again."));
+    } catch (error) {
+      setView(null);
+      setMsg(error instanceof Error ? error.message : t("The report could not be loaded. Try again."));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const sendFeedback = async () => {
     if (!view || rating < 1) return setFeedbackMsg(t("Choose a rating from 1 to 5."));
-    const ok = await submitFeedback(id, code, rating, comment);
-    if (!ok) return setFeedbackMsg(t("Feedback could not be saved."));
-    setFeedbackMsg("");
-    lookup();
+    try {
+      const ok = await submitFeedback(id, code, rating, comment);
+      if (!ok) return setFeedbackMsg(t("Feedback could not be saved."));
+      setFeedbackMsg("");
+      await lookup();
+    } catch (error) {
+      setFeedbackMsg(error instanceof Error ? error.message : t("Feedback could not be saved."));
+    }
+  };
+
+  const sendClarification = async () => {
+    if (!view || clarification.trim().length < 5) return setMsg(t("Please provide a little more detail."));
+    setBusy(true);
+    setMsg("");
+    try {
+      const sent = await respondToClarification(id, code, clarification);
+      if (!sent) return setMsg(t("Your clarification could not be saved. Check the report status and try again."));
+      setClarification("");
+      await lookup();
+    } catch (error) {
+      setMsg(error instanceof Error ? error.message : t("Your clarification could not be saved."));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const category = view && CATEGORIES.find((c) => c.id === view.category);
@@ -90,6 +117,7 @@ export default function TrackReport() {
                 {category && <span className="inline-flex items-center gap-1.5"><Icon name={CATEGORY_ICON[category.id]} className="h-4 w-4" />{t(category.label)}{view.categoryChanged && <span className="pill bg-info-soft text-info">{t("Updated by the city administration")}</span>}</span>}
                 <span className="inline-flex items-center gap-1.5"><Icon name="pin" className="h-4 w-4" />{view.area}</span>
               </p>
+              {view.title && <p className="mt-5 text-lg font-semibold">{view.title}</p>}
 
               {stageIndex(view.statusLabel) >= 0 ? (
                 <div className="mt-8"><ProgressSteps label={view.statusLabel} /></div>
@@ -98,6 +126,16 @@ export default function TrackReport() {
               )}
 
               <p className="mt-8">{view.description}</p>
+
+              {view.canRespond && (
+                <div className="mt-6 rounded-xl border border-alert/30 bg-alert-soft p-5">
+                  <h3 className="font-semibold">{t("The city administration needs more information")}</h3>
+                  {view.clarificationRequest && <p className="mt-1">{view.clarificationRequest}</p>}
+                  <label htmlFor="clarification" className="mt-4 block text-sm font-medium">{t("Your response")}</label>
+                  <textarea id="clarification" value={clarification} onChange={(event) => setClarification(event.target.value)} rows={3} maxLength={2000} className="input mt-1" />
+                  <button type="button" disabled={busy || clarification.trim().length < 5} onClick={sendClarification} className="btn btn-primary mt-3">{t("Send clarification")}</button>
+                </div>
+              )}
 
               {view.resolution && (
                 <div className="mt-6 rounded-xl bg-civic-soft p-5">
@@ -137,7 +175,7 @@ export default function TrackReport() {
                 <div className="mt-8"><Alert tone="success">{t("Feedback received. Thank you.")}</Alert></div>
               )}
 
-              {import.meta.env.DEV && !view.isResolved && (
+              {import.meta.env.DEV && isMockApi && !view.isResolved && (
                 <button onClick={async () => { await devAdvanceReport(id, code); lookup(); }} className="mt-8 text-xs text-muted underline">
                   {t("Dev only: move this report to its next step")}
                 </button>

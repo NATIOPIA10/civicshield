@@ -34,12 +34,27 @@ export default function PublicLayout() {
           </Link>
 
           <nav aria-label={t("Main")} className="hidden items-center gap-1 md:flex">
-            <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
+            <NavLink to="/announcements" className={navLink}>{t("Announcements")}</NavLink>
+            <NavLink to="/help" className={navLink}>{t("FAQs")}</NavLink>
             <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
-            <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
             <Link to="/report" className="btn btn-primary btn-sm ml-2">{t("Report an issue")}</Link>
-            <LanguageSwitcher />
           </nav>
+
+          <div className="hidden items-center gap-3 md:flex">
+            <details className="group relative">
+              <summary className="btn btn-ghost btn-sm cursor-pointer list-none border-l border-line pl-4">
+                <Icon name="users" className="h-4 w-4" />
+                {t("Staff access")}
+                <Icon name="arrow" className="h-3.5 w-3.5 rotate-90 transition-transform group-open:-rotate-90" />
+              </summary>
+              <div className="absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border border-line bg-white p-3 text-ink shadow-xl">
+                <Link to="/staff" className="block rounded-lg px-3 py-2.5 text-sm font-semibold text-civic-dark hover:bg-paper">
+                  {t("Staff Login")}
+                </Link>
+              </div>
+            </details>
+            <LanguageSwitcher />
+          </div>
 
           <button
             type="button"
@@ -56,10 +71,18 @@ export default function PublicLayout() {
         {open && (
           <nav id="mobile-menu" aria-label={t("Main mobile")} className="border-t border-line bg-white md:hidden">
             <div className={`${wrap} grid gap-1 py-3`}>
-              <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
+              <NavLink to="/announcements" className={navLink}>{t("Announcements")}</NavLink>
+              <NavLink to="/help" className={navLink}>{t("FAQs")}</NavLink>
               <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
-              <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
               <Link to="/report" className="btn btn-primary mt-2">{t("Report an issue")}</Link>
+              <section aria-labelledby="mobile-staff-heading" className="mt-3 border-t border-line pt-3">
+                <h2 id="mobile-staff-heading" className="px-3 text-xs font-semibold uppercase tracking-wide text-muted">
+                  {t("Staff access")}
+                </h2>
+                <div className="mt-2 grid gap-1">
+                  <Link to="/staff" className={navLink({ isActive: false })}>{t("Staff Login")}</Link>
+                </div>
+              </section>
               <div className="mt-2"><LanguageSwitcher /></div>
             </div>
           </nav>
@@ -71,7 +94,7 @@ export default function PublicLayout() {
       </main>
 
       <footer className="border-t border-line bg-white">
-        <div className={`${wrap} grid gap-8 py-10 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]`}>
+        <div className={`${wrap} mx-auto grid max-w-7xl gap-8 py-10 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]`}>
           <div>
             <div className="flex items-center gap-2.5">
               <Logo className="h-8 w-8" />
@@ -87,17 +110,22 @@ export default function PublicLayout() {
               <li><Link className="link" to="/report">{t("Report an issue")}</Link></li>
               <li><Link className="link" to="/track">{t("Track a report")}</Link></li>
               <li><Link className="link" to="/issues">{t("Public issues")}</Link></li>
+              <li><Link className="link" to="/announcements">{t("Announcements")}</Link></li>
+              <li><Link className="link" to="/about">{t("About CivicShield")}</Link></li>
+              <li><Link className="link" to="/help">{t("FAQs")}</Link></li>
+              <li><Link className="link" to="/contact">{t("Contact")}</Link></li>
+              <li><Link className="link" to="/privacy">{t("Privacy policy")}</Link></li>
             </ul>
           </nav>
-          <nav aria-label={t("For staff")}>
-            <p className="text-sm font-semibold">{t("For staff")}</p>
+          <nav aria-label={t("Staff login")}>
+            <p className="text-sm font-semibold">{t("Staff login")}</p>
             <ul className="mt-3 grid gap-2 text-sm">
-              <li><Link className="link" to="/staff">{t("Staff sign in")}</Link></li>
+              <li><Link className="link" to="/staff">{t("Staff Login")}</Link></li>
             </ul>
           </nav>
         </div>
         <p className="border-t border-line py-4 text-center text-xs text-muted">
-          {t("CivicShield is a Dilla University final-year project prototype. Reports made here are not sent to any institution.")}
+          {t("CivicShield is a Dilla University final-year project prototype. Reports are recorded in CivicShield but are not an emergency dispatch service.")}
         </p>
       </footer>
 

@@ -1,92 +1,95 @@
-# CivicShield API contract (v0.1)
+# CivicShield API contract
 
-`openapi.yaml` is the formal contract. This page explains how to use it. Paste the YAML into https://editor.swagger.io to browse it.
+The running contract is implemented by Django URL routes and views in `backend/civicshield/urls.py` and `backend/reports/urls.py`. The OpenAPI document in this folder describes the public and staff API surface.
 
-**Rule:** the frontend and backend are both built to this contract. Change it in one place, tell everyone, update both sides.
+## Conventions and security
 
-## 1. How the frontend connects
+- Base URL: `/api`. JSON fields use camelCase unless noted; timestamps are ISO 8601.
+- Public endpoints require no account and are throttled by client IP.
+- Staff endpoints require `Authorization: Bearer <access-token>`. Login returns access and refresh tokens. Access tokens are short lived; refresh rotation and blacklisting are enabled.
+- Responses use an explicit public allow-list for tracking/public issues. Tracking credentials, internal notes, and private staff details are never returned by public report endpoints.
+- A provider can only list or access reports assigned to their own organization. Inaccessible report IDs return 404.
+- Standard errors contain `code`, `message`, and `fields`. Typical codes are 400 invalid input, 401 missing/invalid authentication, 403 role denial, 404 unavailable resource, 409 invalid lifecycle transition, and 429 throttling.
+- Photos/evidence accept verified JPEG, PNG, or WebP up to 5 MB. Private files are served through short-lived signed URLs. Production must use private durable storage.
+- The four service category codes are `electricity`, `water`, `telecom`, and `infrastructure`.
 
-All screens call functions in `src/api/client.ts`. Today they use a mock. To go live, replace each function body with a `fetch` to the endpoint below. Screens do not change.
+## Authentication
 
-| Frontend function | Endpoint | Notes |
+| Method and path | Access | Contract |
 |---|---|---|
-| `submitReport` | `POST /public/reports` | Send as multipart so the photo uploads with it |
-| `trackReport` | `POST /public/reports/track` | Returns `null` in the mock; the API returns 404, so map 404 to `null` |
-| `submitFeedback` | `POST /public/reports/feedback` | 204 = saved, 409 = not allowed |
-| `getSession` / `setSession` | `POST /auth/login`, `GET /auth/me` | Keep the tokens in memory, not localStorage |
-| `listStaffReports` | `GET /staff/reports` | Server already filters providers to their organization |
-| `getStaffReport` | `GET /staff/reports/{id}` | 404 if not visible |
-| `staffAction` (all but `submit_resolution`) | `POST /staff/reports/{id}/actions` | Body `{type, orgId?, reason?, text?}` |
-| `staffAction` (`submit_resolution`) | `POST /staff/reports/{id}/resolution` | Multipart with the evidence file |
-| `listAllReportsForDashboard` + `computeStats` | `GET /staff/dashboard/stats` and `/map-points` | The server computes the figures; `src/analytics.ts` becomes the reference for the SQL |
-| `listPublicIssues` | `GET /public/issues` | The frontend loads everything and filters in the browser; the API can filter and page on the server |
-| `answerQuestion` (chatbot) | `POST /public/chat` | Optional; the local FAQ keeps working without it |
-| `devAdvanceReport`, `devSeedDemoReports` | none | Development only; delete when the backend is live |
+| `POST /auth/login` | Public, throttled | `{username, password}`; returns `{access, refresh, user}`. |
+| `POST /auth/refresh` | Public, refresh token | `{refresh}`; returns a rotated access and refresh token. |
+| `GET /auth/me` | Staff | Returns the current user, role and organization. |
 
-## 2. Who can do what
+Roles are `admin` and `provider`. Provider users must belong to one active organization; administrators must not be scoped to a provider organization. User creation is administrator-only.
 
-| Action `type` | Role | Allowed from status | Moves to |
+## Citizen endpoints
+
+| Method and path | Contract |
+|---|---|
+| `POST /public/reports` | Multipart form: `title` (5–120 chars), `category`, `description` (20–2000 chars), `area` (1–200 chars), optional paired `lat`/`lng`, optional `photo`. Returns `201 {reportId, trackingCode}`; the tracking code is shown once. |
+| `POST /public/reports/track` | JSON `{reportId, trackingCode}`. Returns public status/timeline and approved resolution only. Wrong ID/code share a 404 response. |
+| `POST /public/reports/clarification` | JSON `{reportId, trackingCode, message}`. Available only when clarification is requested; returns the report to review. |
+| `POST /public/reports/feedback` | JSON `{reportId, trackingCode, rating, comment?}`. Available once after approved resolution; `rating` is 1–5. Returns 204 or 409. |
+| `POST /public/reports/withdraw` | JSON `{reportId, trackingCode}`. Citizens may withdraw only submitted or clarification-waiting reports. |
+| `GET /public/issues` | No query parameters. Returns only aggregate counts: `stats` (`reported`, `underReview`, `beingFixed`, `solved`) and `byCategory`. It never returns report rows, identifiers, descriptions, photos, coordinates, or institution details. |
+| `GET /public/announcements` | Returns up to 50 published announcements whose publication time has arrived. Draft and future announcements are omitted. |
+| `POST /public/chat` | JSON `{message}` (1–500 chars). Uses seeded CivicShield platform FAQs, additional approved FAQ sources, and fixed safety guidance; unknown questions receive a referral rather than an invented answer. |
+| `GET /files/download?token=...` | Short-lived signed file access. Public photos/evidence are available only when allowed by report status and visibility settings. |
+
+## Staff report workflows
+
+| Method and path | Access | Contract |
+|---|---|---|
+| `GET /staff/reports` | Staff | Optional `status`, `category`, `orgId` (admin only), `page`, and `pageSize`. Returns `{count, results}`. Provider queries are organization-scoped server-side. |
+| `GET /staff/reports/{reportId}` | Staff | Returns the report detail visible to the caller, including authorized notes, history, work orders and evidence links. |
+| `POST /staff/reports/{reportId}/actions` | Staff, action-specific | JSON action payloads below. Role failures return 403; invalid status transitions return 409. |
+| `POST /staff/reports/{reportId}/resolution` | Provider | Multipart `summary` (10–2000 chars) and required `evidence` image; submits the active work order for administrator review. |
+
+Actions:
+
+| `type` | Authorized role | Valid source state(s) | Required/optional fields and result |
 |---|---|---|---|
-| `start_review` | admin | submitted | under_review |
-| `mark_incomplete` | admin | under_review | incomplete |
-| `mark_duplicate` | admin | under_review | duplicate |
-| `assign` (needs `orgId`) | admin | under_review | assigned. The organization must handle the report's category |
-| `reassign` (needs `orgId`) | admin | assigned, in_progress, returned | assigned. Must be a different organization that handles the report's category. Records a note |
-| `change_category` (needs `category` and `reason`) | admin | submitted, under_review, assigned, in_progress, returned (not while a resolution awaits review) | unchanged, unless the assigned organization does not handle the new category. Then the organization is removed, the status goes back to under_review, and a second note says so. Needs a different category and a reason of at least 5 characters |
-| `start_work` | provider | assigned | in_progress |
-| resolution endpoint | provider | in_progress, returned | resolution_submitted |
-| `approve` | admin | resolution_submitted | closed |
-| `return` (needs `reason`) | admin | resolution_submitted | returned |
-| `note` (needs `text`) | admin or provider | any | unchanged |
-| `set_visibility` (needs `hidePhoto`, `hideLocation`; optional `hideEvidence`) | admin | any | unchanged. Adds an internal note recording the change |
+| `start_review` | Admin | `submitted` | Moves to `under_review`. |
+| `accept` | Admin | `under_review` | Moves to `accepted`. |
+| `request_clarification` | Admin | `under_review`, `needs_clarification` | `reason` (at least 5 chars); moves to `needs_clarification`. |
+| `reject` | Admin | `under_review`, `needs_clarification` | Required `reason`; moves to `rejected`. |
+| `mark_duplicate` | Admin | `under_review` | `duplicateOf` must identify a different existing report; moves to `duplicate_linked`. |
+| `assign` | Admin | `accepted`, `work_planning`, `reopened` | `orgId`, optional `description`, `priority` (`low`, `normal`, `high`, `urgent`), optional ISO-8601 `deadline`; organization must handle the category. Creates a work order and moves to `work_planning`. |
+| `reassign` | Admin | `work_planning`, `in_progress`, `more_evidence_required`, `reopened` | Same work-order fields as assignment; organization must be different and category-compatible. Creates a new work order. |
+| `change_category` | Admin | `submitted`, `under_review`, `needs_clarification`, `accepted`, `work_planning`, `in_progress`, `more_evidence_required`, `reopened` | `category` and required `reason`; preserves the original category. If the assigned organization does not handle the new category, its active work order is cancelled and the report returns to review for reassignment. |
+| `acknowledge` | Provider | `work_planning` | Acknowledges the provider's assigned work order. |
+| `start_work` | Provider | `work_planning`, `reopened`, `more_evidence_required` | Moves to `in_progress`. |
+| `progress` | Provider | `in_progress` | `text`; optional boolean `blocked`; records a work progress entry. |
+| `submit_resolution` | Provider | `in_progress`, `more_evidence_required` | Use the multipart resolution endpoint; requires summary and evidence. Moves to `pending_inspection`. |
+| `request_evidence` or `return` | Admin | `pending_inspection` | Required `reason`; returns work for correction and moves to `more_evidence_required`. |
+| `approve` | Admin | `pending_inspection` | Requires submitted work and evidence; marks work approved and report `resolved`. |
+| `reopen` | Admin | `resolved` | Required `reason`; moves to `reopened`. |
+| `note` | Admin or provider | Any visible report | `text`; creates a private internal note. Provider visibility is restricted to their organization and administrator-authored notes. |
+| `set_visibility` | Admin | Any visible report | Boolean `hidePhoto`, `hideLocation`, optional `hideEvidence`; controls public media/location exposure. |
 
-Wrong role gives 403. Right role at the wrong step gives 409. A provider acting on another organization's report gives 404.
+Report statuses are `submitted`, `under_review`, `needs_clarification`, `accepted`, `work_planning`, `in_progress`, `pending_inspection`, `more_evidence_required`, `resolved`, `reopened`, `rejected`, `duplicate_linked`, and `withdrawn`. Overdue is calculated from a deadline, or from the configured fallback age, and is not a status. Work-order states are independent from report states.
 
-## 3. Rules the backend must enforce
+## Administration, analytics and notifications
 
-These cannot be left to the frontend. Write a test for each one.
-
-1. **Organization scoping.** A provider's queries are filtered by their `orgId` on the server, in every endpoint.
-2. **Public view allow-list.** `PublicReportView` is its own serializer with only the listed fields. Never build it by filtering the staff one.
-3. **Tracking code.** Generate with a secure random source. Store only a hash (HMAC with a server secret). Compare in constant time. Never return it after creation, and never include it in `StaffReport`.
-4. **No probing.** Wrong Report ID and wrong code give the same 404 and similar timing.
-5. **Rate limits.** Submit, track, feedback, chat and login are limited per IP (suggested start: 10 requests per minute; tune later).
-6. **Uploads.** JPG, PNG or WebP, 5 MB maximum, checked by file content. Store outside the code folder, and serve staff views through short-lived signed URLs.
-7. **History and audit.** Every successful action writes a status-history row and an audit record (who, what, when).
-8. **Closed means approved.** Only `approve` can set `closed`, only from `resolution_submitted`, only by an admin.
-9. **Feedback.** Only on a closed report, once per report.
-10. **Secrets.** Keys and database credentials come from environment variables, never from the repository.
-11. **Public issues.** `GET /public/issues` lists only reviewed reports (not submitted, incomplete or duplicate ones) and uses its own allow-list serializer. It returns the citizen's photo and coordinates, and for solved issues the provider's repair photo, (shown as a "View location on map" link) but never tracking codes, internal notes, organizations or staff names. The report form tells citizens that photo and location become public after review.
-14. **Category and organization always agree.** An assigned organization must handle the report's category. `assign` and `reassign` reject a mismatch with 400 and a message on `orgId`, and `change_category` takes the report back to review when the current organization no longer fits.
-13. **Reporter's category.** Store `originalCategory` when the report is created and never overwrite it. Restoring it is an ordinary `change_category` back to that value. Citizens only see `categoryChanged`, never the reason.
-12. **Approved resolution.** The resolution text is public (on the tracking page and the public list) only after the administrator has approved and closed the report.
-
-## 3b. Changes from the mock (the frontend must adapt)
-
-- `StaffReport` has **no** `trackingCode` (the mock stored it).
-- Photo and evidence are real files with signed URLs (`photoUrl`, `evidenceUrl`), not just file names.
-- `weekly` returns `weekEnding` dates; the frontend formats the labels.
-- The public issues page needs the new `GET /public/issues` endpoint. The parked backend does not have it yet.
-- Dashboard figures come from the server. Filters become query parameters (`days`, `category`, `orgId`).
-
-## 4. Decisions to confirm (working assumptions)
-
-| Decision | Assumed here | Why it matters |
+| Method and path | Access | Contract |
 |---|---|---|
-| Authentication | JWT access and refresh tokens | Django REST Framework can also use sessions; JWT is simpler for a separate frontend |
-| Tracking secret | Random `XXXX-XXXX` code | The proposal says "secure tracking method" without defining it |
-| Status list | The nine statuses in `Status` | Replace after requirements gathering if stakeholders use different steps |
-| Overdue threshold | 7 days | Returned as `overdueDays`; should become a setting |
-| Photo and location are public | Shown on the public issues page after review | Exact coordinates and photos can reveal a home or people. The administrator can hide either one per report with the `set_visibility` action |
-| Which reports are public | Only after administrator review | Stops spam or personal details from appearing before anyone checks them. Showing every submission at once is a one-line change |
-| Admin screens | Organization and user endpoints are specified, screens are not built | Needed to cover "staff and organization management" in the proposal |
+| `GET /staff/dashboard/stats` | Admin | Optional `days` (1–3650), `category`, `orgId`; returns database aggregates, status/category/organization counts, review and resolution timing, satisfaction and period. |
+| `GET /staff/dashboard/map-points` | Admin | Optional `category`, `status`, `orgId`; returns up to 1000 authorized report map points. |
+| `GET /staff/notifications` | Staff | Lists up to 100 notifications for the current user. |
+| `POST /staff/notifications/{id}/read` | Staff | Marks only the caller's notification read; returns 204. |
+| `GET /staff/audit-logs` | Admin | Lists up to 500 recent audit events. |
+| `GET /admin/organizations` | Admin | Lists organizations, supported categories and activation state. |
+| `GET /admin/announcements` | Admin | Lists up to 200 published and draft notices for the City Administrator portal. |
+| `POST /admin/announcements` | Admin | Creates an announcement using `{title, body, isPublished?}`; publication time is assigned by the server. |
+| `PATCH /admin/announcements/{id}` | Admin | Updates title/body or publication state. Unpublishing clears the public publication time. Changes are audited. |
+| `POST /admin/organizations` | Admin | Creates an organization with `name` and category code list. |
+| `PATCH /admin/organizations/{id}` | Admin | Updates organization fields, including `isActive`; deactivation is rejected while open reports remain assigned. |
+| `GET /admin/users` | Admin | Lists staff accounts. |
+| `POST /admin/users` | Admin | Creates staff account with `username`, `password` (at least 12 chars), `role`, optional names, and provider `organizationId`. |
+| `PATCH /admin/users/{id}` | Admin | Body `{isActive: boolean}`; cannot disable the current or last active administrator. |
+| `DELETE /admin/reports/{reportId}` | Admin | Deletes only unassigned submitted, rejected, or withdrawn reports; action is audited. |
 
-## 5. Suggested build order for the backend
+## Operational boundaries
 
-1. Project, database connection, `Organization`, user model with role and `orgId`, login.
-2. `Report`, status history, `POST /public/reports`, `POST /public/reports/track`.
-3. Staff list and detail with organization scoping, then the actions and resolution endpoints.
-4. Feedback, audit records, file storage.
-5. Dashboard stats and map points.
-6. Admin organization and user endpoints.
-7. Chat endpoint (Phase 8, optional).
+The frontend includes a development mock and local FAQ content, but HTTP mode uses the implemented DRF endpoints and approved backend FAQ sources. The seeded FAQ covers CivicShield usage rather than external provider schedules. Production email/SMS delivery and external AI summaries are not configured. Local SQLite and filesystem uploads are development-only; production requires the configured PostgreSQL database and durable private media backend.

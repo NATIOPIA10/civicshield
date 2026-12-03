@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { createStaffUser, getSession, listStaffUsers } from "../api/client";
+import { createStaffUser, getSession, listStaffUsers, setStaffUserActive } from "../api/client";
 import { Icon } from "../components/icons";
 import StatCard from "../components/StatCard";
 import { Alert, AVATAR_TONES, PageHeader } from "../components/ui";
@@ -8,6 +8,8 @@ import { StaffUser } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
 import { useTranslation } from "react-i18next";
+import { isMockApi } from "../api/client";
+import { sessionPortalPath } from "../portalRoutes";
 
 type RoleFilter = "all" | "admin" | "provider";
 const ROLE_LABEL = { admin: "City administrator", provider: "Service provider" } as const;
@@ -23,12 +25,17 @@ export default function UsersPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [ok, setOk] = useState("");
+  const [loadError, setLoadError] = useState("");
 
-  const load = () => { listStaffUsers().then(setUsers); };
+  const load = () => {
+    listStaffUsers()
+      .then((records) => { setUsers(records); setLoadError(""); })
+      .catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "Staff accounts could not be loaded."));
+  };
   useEffect(load, []);
 
   if (!session || session.role !== "admin") {
-    return <p>{t("This page is for city administrators.")} <Link className="link" to="/staff">{t("Sign in")}</Link></p>;
+    return <p>{t("This page is for city administrators.")} <Link className="link" to={session ? sessionPortalPath(session) : "/staff"}>{t("Sign in")}</Link></p>;
   }
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -47,11 +54,22 @@ export default function UsersPage() {
     }
   };
 
+  const toggleActive = async (user: StaffUser) => {
+    const result = await setStaffUserActive(user.id, user.isActive === false);
+    if (typeof result === "string") {
+      setErrors({ form: t(result) });
+      return;
+    }
+    setErrors({});
+    load();
+  };
+
   const ready = loaded && users !== null;
   const list = users ?? [];
   const admins = list.filter((u) => u.role === "admin");
   const providers = list.filter((u) => u.role === "provider");
-  const withoutTeam = orgs.filter((o) => !providers.some((u) => u.orgId === o.id));
+  const activeOrganizations = orgs.filter((organization) => organization.isActive !== false);
+  const withoutTeam = activeOrganizations.filter((o) => !providers.some((u) => u.orgId === o.id && u.isActive !== false));
   const shown = filter === "all" ? list : list.filter((u) => u.role === filter);
   const err = (k: string) => (errors[k] ? <p role="alert" className="mt-1 text-sm font-medium text-alert">{t(errors[k])}</p> : null);
   const chip = (active: boolean) =>
@@ -60,6 +78,7 @@ export default function UsersPage() {
   return (
     <div>
       <PageHeader title={t("Staff accounts")} subtitle={t("City administrators and service-provider representatives.")} />
+      {loadError && <p role="alert" className="mb-4 text-sm text-alert">{loadError}</p>}
 
       {ready && (
         <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -114,6 +133,10 @@ export default function UsersPage() {
                       </div>
                       <span className={`pill shrink-0 ${u.role === "admin" ? "bg-civic-soft text-civic-dark" : "bg-info-soft text-info"}`}>{t(ROLE_LABEL[u.role])}</span>
                     </div>
+                    <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+                    <span className={`pill ${u.isActive === false ? "bg-alert-soft text-alert" : "bg-civic-soft text-civic-dark"}`}>{t(u.isActive === false ? "Disabled" : "Active")}</span>
+                    <button type="button" className="link text-sm" onClick={() => toggleActive(u)}>{t(u.isActive === false ? "Enable account" : "Disable account")}</button>
+                    </div>
                     <p className="mt-4 flex items-center gap-2 border-t border-line pt-3 text-sm text-muted">
                       <Icon name="building" className="h-4 w-4 shrink-0 text-civic" />
                       <span className="truncate">{u.role === "admin" ? t("All organizations") : t(orgName(u.orgId) ?? u.orgId ?? "")}</span>
@@ -128,6 +151,7 @@ export default function UsersPage() {
         <form onSubmit={add} noValidate className="card rounded-2xl p-6 xl:col-span-4">
           <h2 className="text-base font-semibold">{t("Add an account")}</h2>
           <p className="mt-1 text-sm text-muted">{t("Give the person their username and password. They can sign in right away.")}</p>
+          {err("form")}
 
           <label htmlFor="n" className="mt-5 block text-sm font-semibold">{t("Full name")}</label>
           <input id="n" value={form.name} onChange={(e) => set("name", e.target.value)} className="input mt-1" />
@@ -137,7 +161,7 @@ export default function UsersPage() {
           <input id="un" value={form.username} onChange={(e) => set("username", e.target.value)} autoComplete="off" className="input mt-1" />
           {err("username")}
 
-          <label htmlFor="pw" className="mt-4 block text-sm font-semibold">{t("Password (at least 8 characters)")}</label>
+          <label htmlFor="pw" className="mt-4 block text-sm font-semibold">{t(isMockApi ? "Password (at least 8 characters)" : "Password (at least 12 characters)")}</label>
           <div className="relative mt-1">
             <input id="pw" type={showPassword ? "text" : "password"} value={form.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" className="input pr-16" />
             <button
@@ -162,7 +186,7 @@ export default function UsersPage() {
               <label htmlFor="org" className="mt-4 block text-sm font-semibold">{t("Organization")}</label>
               <select id="org" value={form.orgId} onChange={(e) => set("orgId", e.target.value)} className="input mt-1">
                 <option value="">{t("Choose...")}</option>
-                {orgs.map((o) => <option key={o.id} value={o.id}>{t(o.name)}</option>)}
+                {activeOrganizations.map((o) => <option key={o.id} value={o.id}>{t(o.name)}</option>)}
               </select>
               {err("orgId")}
             </>
@@ -170,7 +194,7 @@ export default function UsersPage() {
 
           {ok && <div className="mt-4"><Alert tone="success" role="status">{ok}</Alert></div>}
           <button className="btn btn-primary mt-5 w-full">{t("Create account")}</button>
-          <p className="mt-3 text-xs text-muted">{t("In this prototype, accounts and passwords stay in your browser only.")}</p>
+          <p className="mt-3 text-xs text-muted">{t(isMockApi ? "Prototype accounts are stored in this browser only." : "Passwords are sent over HTTPS and hashed by the server before storage.")}</p>
         </form>
       </div>
     </div>

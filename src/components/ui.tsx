@@ -12,6 +12,16 @@ const TONE: Record<Status, string> = {
   resolution_submitted: "bg-signal-soft text-signal",
   returned: "bg-alert-soft text-alert",
   closed: "bg-civic-soft text-civic-dark",
+  needs_clarification: "bg-alert-soft text-alert",
+  accepted: "bg-info-soft text-info",
+  work_planning: "bg-info-soft text-info",
+  pending_inspection: "bg-signal-soft text-signal",
+  more_evidence_required: "bg-alert-soft text-alert",
+  resolved: "bg-civic-soft text-civic-dark",
+  reopened: "bg-alert-soft text-alert",
+  rejected: "bg-alert-soft text-alert",
+  duplicate_linked: "bg-line text-ink",
+  withdrawn: "bg-line text-muted",
 };
 
 /** Soft colours for round initials (organizations, people). Pick one by index. */

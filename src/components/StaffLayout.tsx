@@ -1,36 +1,73 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { getSession, setSession } from "../api/client";
-import StaffLogin from "../pages/StaffLogin";
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { getSession, isMockApi, listStaffNotifications, markStaffNotificationRead, setSession } from "../api/client";
+import type { StaffNotification } from "../api/client";
 import type { StaffSession } from "../types";
 import { useAttention } from "../useAttention";
 import { Icon, IconName, Logo } from "./icons";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { portalRoot, sessionPortal, type StaffPortal } from "../portalRoutes";
 
-const ITEMS: { to: string; label: string; icon: IconName; adminOnly?: boolean }[] = [
-  { to: "/staff", label: "Reports", icon: "clipboard" },
-  { to: "/staff/dashboard", label: "Dashboard", icon: "chart", adminOnly: true },
-  { to: "/staff/organizations", label: "Organizations", icon: "building", adminOnly: true },
-  { to: "/staff/users", label: "Staff accounts", icon: "users", adminOnly: true },
+const ADMIN_ITEMS: { path: string; label: string; icon: IconName }[] = [
+  { path: "dashboard", label: "Dashboard", icon: "chart" },
+  { path: "reports", label: "All reports", icon: "clipboard" },
+  { path: "organizations", label: "Organizations", icon: "building" },
+  { path: "users", label: "Staff accounts", icon: "users" },
+  { path: "announcements", label: "Public announcements", icon: "chat" },
+  { path: "audit", label: "Audit logs", icon: "search" },
+  { path: "feedback", label: "Citizen feedback", icon: "chat" },
+];
+const INSTITUTION_ITEMS: { path: string; label: string; icon: IconName }[] = [
+  { path: "", label: "Institution dashboard", icon: "chart" },
+  { path: "reports", label: "Assigned reports", icon: "clipboard" },
+  { path: "account", label: "Profile and account", icon: "users" },
 ];
 
-export default function StaffLayout() {
+export default function StaffLayout({ portal }: { portal: StaffPortal }) {
   const { t } = useTranslation("staff");
   const [session, setS] = useState<StaffSession | null>(getSession());
   const [open, setOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  const [notifications, setNotifications] = useState<StaffNotification[]>([]);
+  const [notificationError, setNotificationError] = useState("");
   const [params] = useSearchParams();
   const qParam = params.get("q") ?? "";
   const [q, setQ] = useState(qParam);
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const base = portalRoot(portal);
+  const expectedRole = portal === "admin" ? "admin" : "provider";
   const searchRef = useRef<HTMLInputElement>(null);
   const bellRef = useRef<HTMLDivElement>(null);
   const attention = useAttention(session, pathname);
+  const unreadNotifications = notifications.filter((item) => !item.readAt).length;
+  const badgeCount = isMockApi ? attention.total : unreadNotifications;
 
   useEffect(() => { setOpen(false); setBellOpen(false); }, [pathname]);
   useEffect(() => { setQ(qParam); }, [qParam]);
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    listStaffNotifications().then((items) => {
+      if (active) {
+        setNotifications(items);
+        setNotificationError("");
+      }
+    }).catch(() => {
+      if (active) setNotificationError("Notifications could not be loaded.");
+    });
+    return () => { active = false; };
+  }, [session, pathname]);
+
+  const markRead = async (id: number) => {
+    try {
+      await markStaffNotificationRead(id);
+      setNotifications((items) => items.map((item) => item.id === id ? { ...item, readAt: new Date().toISOString() } : item));
+    } catch {
+      setNotificationError("This notification could not be marked as read.");
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,15 +84,20 @@ export default function StaffLayout() {
     return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("mousedown", onDown); };
   }, []);
 
-  if (!session) return <StaffLogin onLogin={(s) => { setSession(s); setS(s); }} />;
+  if (!session) return <Navigate to="/staff" replace />;
+  if (session.role !== expectedRole) return <Navigate to={portalRoot(sessionPortal(session))} replace />;
 
-  const admin = session.role === "admin";
+  const admin = portal === "admin";
   const roleLabel = admin ? t("City administrator") : t("Service provider");
   const signOut = () => { setSession(null); setS(null); navigate("/staff"); };
   const search = (e: FormEvent) => {
     e.preventDefault();
-    navigate(q.trim() ? `/staff?q=${encodeURIComponent(q.trim())}` : "/staff");
+    navigate(q.trim() ? `${base}/reports?q=${encodeURIComponent(q.trim())}` : `${base}/reports`);
   };
+  const items = (admin ? ADMIN_ITEMS : INSTITUTION_ITEMS).map((item) => ({
+    ...item,
+    to: item.path ? `${base}/${item.path}` : base,
+  }));
 
   // Inactive items sit on the green sidebar. The active item becomes a tab that joins the page (see .nav-tab in index.css).
   const item = (active: boolean) =>
@@ -76,7 +118,7 @@ export default function StaffLayout() {
           open ? "fixed inset-y-0 left-0 z-50 flex shadow-xl md:sticky md:top-0 md:h-screen md:shadow-none" : "hidden md:sticky md:top-0 md:flex md:h-screen"
         }`}
       >
-        <Link to="/staff" className="flex h-20 items-center gap-3 px-6" aria-label={t("CivicShield staff portal home")}>
+        <Link to={base} className="flex h-20 items-center gap-3 px-6" aria-label={t("CivicShield staff portal home")}>
           <span className="grid h-10 w-10 place-items-center rounded-full bg-white"><Logo className="h-7 w-7" /></span>
           <span className="leading-tight">
             <span className="block text-lg font-bold tracking-tight">CivicShield</span>
@@ -87,12 +129,12 @@ export default function StaffLayout() {
         <nav aria-label={t("Staff")} className="flex-1 overflow-y-auto pb-3 pl-3 pt-10">
           <p className="px-5 pb-2 text-xs font-semibold tracking-wider text-white/60">{t("MENU")}</p>
           <ul className="grid gap-1.5">
-            {ITEMS.filter((i) => admin || !i.adminOnly).map((i) => (
+            {items.map((i) => (
               <li key={i.to}>
-                <NavLink to={i.to} end={i.to === "/staff"} className={({ isActive }) => item(isActive || (i.to === "/staff" && pathname.startsWith("/staff/report/")))}>
+                <NavLink to={i.to} end={i.to === base || i.path === "reports"} className={({ isActive }) => item(isActive || (i.path === "reports" && pathname.includes("/reports/")))}>
                   <Icon name={i.icon} className="h-5 w-5" />
                   {t(i.label)}
-                  {i.to === "/staff" && attention.total > 0 && (
+                  {i.path === "reports" && attention.total > 0 && (
                     <span aria-hidden className="ml-auto rounded-full bg-alert px-2 py-0.5 text-xs font-bold text-white">{attention.total}</span>
                   )}
                 </NavLink>
@@ -150,19 +192,20 @@ export default function StaffLayout() {
             <div ref={bellRef} className="relative">
               <button
                 type="button"
-                aria-label={attention.total > 0 ? t("Notifications: {{count}} need your attention", { count: attention.total }) : t("Notifications")}
+                aria-label={badgeCount > 0 ? t("Notifications: {{count}} need your attention", { count: badgeCount }) : t("Notifications")}
                 aria-expanded={bellOpen}
                 aria-controls="attention-panel"
                 onClick={() => setBellOpen((o) => !o)}
                 className="relative grid h-11 w-11 place-items-center rounded-full border border-line bg-white text-ink shadow-sm hover:bg-civic-soft"
               >
                 <Icon name="bell" className="h-5 w-5" />
-                {attention.total > 0 && <span aria-hidden className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-alert px-1 text-xs font-bold text-white">{attention.total}</span>}
+                {badgeCount > 0 && <span aria-hidden className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-alert px-1 text-xs font-bold text-white">{badgeCount}</span>}
               </button>
               {bellOpen && (
-                <div id="attention-panel" role="region" aria-label={t("Needs your attention")} className="card absolute right-0 z-40 mt-2 w-72 rounded-2xl p-4 shadow-lg">
+                <div id="attention-panel" role="region" aria-label={t("Needs your attention")} className="card absolute right-0 z-40 mt-2 max-h-[70vh] w-80 overflow-y-auto rounded-2xl p-4 shadow-lg">
                   <p className="font-semibold">{t("Needs your attention")}</p>
-                  {attention.total === 0 && attention.overdue === 0 ? (
+                  {attention.error && <p role="alert" className="mt-2 text-sm text-alert">{t(attention.error)}</p>}
+                  {!attention.error && attention.total === 0 && attention.overdue === 0 ? (
                     <p className="mt-2 text-sm text-muted">{t("Nothing needs your attention right now.")}</p>
                   ) : (
                     <ul className="mt-3 grid gap-1">
@@ -176,7 +219,7 @@ export default function StaffLayout() {
                       ))}
                       {attention.overdue > 0 && (
                         <li>
-                          <Link to="/staff" className="flex items-center justify-between rounded-lg px-3 py-2 text-sm hover:bg-paper">
+                          <Link to={`${base}/reports`} className="flex items-center justify-between rounded-lg px-3 py-2 text-sm hover:bg-paper">
                             <span>{t("Open for too long")}</span>
                             <span className="rounded-full bg-alert-soft px-2 py-0.5 text-xs font-bold text-alert">{attention.overdue}</span>
                           </Link>
@@ -184,6 +227,24 @@ export default function StaffLayout() {
                       )}
                     </ul>
                   )}
+                  <div className="mt-4 border-t border-line pt-3">
+                    <h3 className="text-sm font-semibold">{t("Recent notifications")}</h3>
+                    {notificationError && <p role="alert" className="mt-2 text-sm text-alert">{t(notificationError)}</p>}
+                    {!notificationError && notifications.length === 0 && <p className="mt-2 text-sm text-muted">{t("No recent notifications.")}</p>}
+                    <ul className="mt-2 grid gap-2">
+                      {notifications.map((notification) => (
+                        <li key={notification.id} className="rounded-lg bg-paper p-3 text-sm">
+                          {notification.reportId ? (
+                            <Link to={`${base}/reports/${encodeURIComponent(notification.reportId)}`} onClick={() => { if (!notification.readAt) void markRead(notification.id); setBellOpen(false); }} className="font-medium hover:text-civic">
+                              {notification.message}
+                            </Link>
+                          ) : <p>{notification.message}</p>}
+                          <p className="mt-1 text-xs text-muted">{new Date(notification.createdAt).toLocaleString()}</p>
+                          {!notification.readAt && <button type="button" onClick={() => void markRead(notification.id)} className="link mt-1 text-xs">{t("Mark as read")}</button>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               )}
             </div>

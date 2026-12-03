@@ -6,8 +6,16 @@ import type { Organization } from "./types";
 export function useOrganizations() {
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const reload = useCallback(() => { listOrganizations().then((o) => { setOrgs(o); setLoaded(true); }); }, []);
+  const [error, setError] = useState("");
+  const reload = useCallback(() => {
+    setError("");
+    setLoaded(false);
+    listOrganizations()
+      .then((o) => setOrgs(o))
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Organizations could not be loaded."))
+      .finally(() => setLoaded(true));
+  }, []);
   useEffect(reload, [reload]);
   const orgName = (id?: string | null) => orgs.find((o) => o.id === id)?.name;
-  return { orgs, orgName, reload, loaded };
+  return { orgs, orgName, reload, loaded, error };
 }

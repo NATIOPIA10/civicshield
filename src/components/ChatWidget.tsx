@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Answer, FAQS, GREETING, answerQuestion } from "../faq";
+import { askSupportQuestion, isMockApi } from "../api/client";
 import { Icon } from "./icons";
 import { useTranslation } from "react-i18next";
 
@@ -10,16 +11,30 @@ export default function ChatWidget() {
   const { t } = useTranslation("public");
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([{ from: "bot", text: GREETING }]);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [msgs, open]);
 
-  const ask = (q: string) => {
-    const t = q.trim();
-    if (!t) return;
-    const a = answerQuestion(t);
-    setMsgs((m) => [...m, { from: "user", text: t }, { from: "bot", text: a.text, links: a.links, source: a.source }]);
+  const ask = async (q: string) => {
+    const question = q.trim();
+    if (!question || busy) return;
     setInput("");
+    setMsgs((messages) => [...messages, { from: "user", text: question }]);
+    if (isMockApi) {
+      const answer = answerQuestion(question);
+      setMsgs((messages) => [...messages, { from: "bot", text: answer.text, links: answer.links, source: answer.source }]);
+      return;
+    }
+    setBusy(true);
+    try {
+      const answer = await askSupportQuestion(question);
+      setMsgs((messages) => [...messages, { from: "bot", text: answer.text, links: answer.links, source: answer.source }]);
+    } catch {
+      setMsgs((messages) => [...messages, { from: "bot", text: "The help service is temporarily unavailable. Please try again or contact the city administration." }]);
+    } finally {
+      setBusy(false);
+    }
   };
   const submit = (e: FormEvent) => { e.preventDefault(); ask(input); };
 
@@ -54,14 +69,14 @@ export default function ChatWidget() {
 
       <div className="flex gap-2 overflow-x-auto border-t border-line px-3 py-2">
         {FAQS.slice(0, 5).map((f) => (
-          <button key={f.id} onClick={() => ask(f.question)} className="shrink-0 rounded-full border border-line px-3 py-1 text-xs hover:border-civic">{t(f.question)}</button>
+          <button key={f.id} disabled={busy} onClick={() => void ask(f.question)} className="shrink-0 rounded-full border border-line px-3 py-1 text-xs hover:border-civic disabled:opacity-50">{t(f.question)}</button>
         ))}
       </div>
 
       <form onSubmit={submit} className="flex gap-2 border-t border-line p-3">
         <label htmlFor="chat-input" className="sr-only">{t("Your question")}</label>
-        <input id="chat-input" value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("Type your question")} className="input min-w-0 flex-1 py-2 text-sm" />
-        <button className="btn btn-primary btn-sm">{t("Send")}</button>
+        <input id="chat-input" value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("Type your question")} className="input min-w-0 flex-1 py-2 text-sm" disabled={busy} />
+        <button className="btn btn-primary btn-sm" disabled={busy}>{t(busy ? "Thinking..." : "Send")}</button>
       </form>
     </section>
   );
