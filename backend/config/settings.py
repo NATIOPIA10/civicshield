@@ -23,6 +23,9 @@ env = environ.Env(
 )
 
 environ.Env.read_env(BASE_DIR / ".env")
+TRACKING_CODE_SECRET = env("TRACKING_CODE_SECRET")
+SUPABASE_URL = env("SUPABASE_URL")
+SUPABASE_SECRET_KEY = env("SUPABASE_SECRET_KEY")
 
 
 # =====================================================
@@ -229,23 +232,25 @@ AUTH_PASSWORD_VALIDATORS = [
 # =====================================================
 
 REST_FRAMEWORK = {
-
     "DEFAULT_AUTHENTICATION_CLASSES": [
-
         "rest_framework_simplejwt.authentication.JWTAuthentication",
-
     ],
 
     "DEFAULT_PERMISSION_CLASSES": [
-
         "rest_framework.permissions.IsAuthenticated",
-
     ],
+
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+    ],
+
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "10/minute",
+    },
 
     "DEFAULT_SCHEMA_CLASS": (
         "drf_spectacular.openapi.AutoSchema"
     ),
-
 }
 
 
