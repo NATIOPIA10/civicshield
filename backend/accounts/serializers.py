@@ -4,6 +4,7 @@ from django.db.models import Q
 from rest_framework import serializers
 from organizations.models import Organization
 from .models import PasswordResetRequest, User
+from workflow.serializers import WorkerTaskSerializer
 
 
 def validate_password_strength(value: str, user=None) -> str:
@@ -295,22 +296,22 @@ class PasswordResetRequestSerializer(serializers.ModelSerializer):
             "resolvedAt",
         ]
 
-    def get_id(self, obj):
+    def get_id(self, obj) -> str:
         return str(obj.pk)
 
-    def get_userId(self, obj):
+    def get_userId(self, obj) -> str | None:
         return str(obj.user_id) if obj.user_id else None
 
-    def get_userName(self, obj):
+    def get_userName(self, obj) -> str | None:
         return obj.user.name if obj.user else None
 
-    def get_userRole(self, obj):
+    def get_userRole(self, obj) -> str | None:
         return obj.user.role if obj.user else None
 
-    def get_orgId(self, obj):
+    def get_orgId(self, obj) -> str | None:
         return str(obj.user.organization_id) if obj.user and obj.user.organization_id else None
 
-    def get_resolvedBy(self, obj):
+    def get_resolvedBy(self, obj) -> str | None:
         return obj.resolved_by.name if obj.resolved_by else None
 
 
@@ -324,3 +325,65 @@ class WorkerProfileUpdateSerializer(serializers.Serializer):
         if clean and User.objects.filter(email__iexact=clean).exclude(pk=user_id).exists():
             raise serializers.ValidationError("This email address is already in use.")
         return clean
+
+class ApiMessageResponseSerializer(serializers.Serializer):
+    message = serializers.CharField()
+
+
+class ApiErrorResponseSerializer(serializers.Serializer):
+    code = serializers.CharField()
+    message = serializers.CharField()
+    fields = serializers.DictField(
+        child=serializers.JSONField(),
+        required=False,
+    )
+
+
+class ApiTokenResponseSerializer(serializers.Serializer):
+    access = serializers.CharField()
+    refresh = serializers.CharField(required=False)
+    user = StaffUserSerializer()
+    rememberMe = serializers.BooleanField(required=False)
+
+
+class WorkerTaskDetailResponseSerializer(serializers.Serializer):
+    worker = WorkerWithStatsSerializer()
+    tasks = WorkerTaskSerializer(many=True)
+
+
+class PaginatedWorkerResponseSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    page = serializers.IntegerField()
+    pageSize = serializers.IntegerField()
+    totalPages = serializers.IntegerField()
+    results = WorkerWithStatsSerializer(many=True)
+
+
+class OrganizationWorkerSummaryItemSerializer(serializers.Serializer):
+    orgId = serializers.CharField()
+    organizationName = serializers.CharField()
+    category = serializers.CharField()
+    totalWorkers = serializers.IntegerField()
+    activeWorkers = serializers.IntegerField()
+    inactiveWorkers = serializers.IntegerField()
+    workersWithAssignedTasks = serializers.IntegerField()
+    workersWithCompletedTasks = serializers.IntegerField()
+
+
+class AdminWorkerSummaryResponseSerializer(serializers.Serializer):
+    totalOrganizations = serializers.IntegerField()
+    totalWorkers = serializers.IntegerField()
+    activeWorkers = serializers.IntegerField()
+    inactiveWorkers = serializers.IntegerField()
+    workersWithAssignedTasks = serializers.IntegerField()
+    workersWithCompletedTasks = serializers.IntegerField()
+    providers = OrganizationWorkerSummaryItemSerializer(many=True)
+
+
+class StaffRefreshRequestSerializer(serializers.Serializer):
+    refresh = serializers.CharField(required=False, allow_blank=True)
+
+
+class ChangeOwnPasswordResponseSerializer(serializers.Serializer):
+    message = serializers.CharField()
+    user = StaffUserSerializer()

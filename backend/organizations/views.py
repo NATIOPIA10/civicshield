@@ -1,10 +1,13 @@
+
 from django.db.models import Count, Q
-from rest_framework import status
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User
 from accounts.permissions import IsActiveStaff, IsAdminRole
+from accounts.serializers import ApiErrorResponseSerializer
 from common.audit import record_audit
 from common.utils import validation_error
 from .models import Organization
@@ -35,16 +38,36 @@ def annotated_organizations():
 class PublicStaffOrganizationListView(APIView):
     permission_classes = [IsActiveStaff]
 
+    @extend_schema(
+        responses={200: OrganizationSerializer(many=True)},
+        description="List organizations for authenticated active staff.",
+        tags=["organizations"],
+    )
     def get(self, request):
         return Response(OrganizationSerializer(annotated_organizations(), many=True).data)
-
 
 class AdminOrganizationsListCreateView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        responses={200: OrganizationSerializer(many=True)},
+        description="List all organizations with worker and provider counts.",
+        tags=["admin - organizations"],
+        operation_id="admin_organizations_list",
+    )
     def get(self, request):
         return Response(OrganizationSerializer(annotated_organizations(), many=True).data)
 
+    @extend_schema(
+        request=OrganizationCreateSerializer,
+        responses={
+            201: OrganizationSerializer,
+            400: ApiErrorResponseSerializer,
+        },
+        description="Create a new organization.",
+        tags=["admin - organizations"],
+        operation_id="admin_organizations_create",
+    )
     def post(self, request):
         serializer = OrganizationCreateSerializer(data=request.data)
         if not serializer.is_valid():

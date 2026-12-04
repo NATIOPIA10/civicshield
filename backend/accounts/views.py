@@ -1,6 +1,9 @@
 from django.db.models import Count, Q
 from django.utils import timezone
-from rest_framework import status
+
+from drf_spectacular.utils import extend_schema, inline_serializer
+
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -14,20 +17,59 @@ from common.utils import paginate_queryset, validation_error
 from organizations.models import Organization
 from workflow.models import Notification, WorkerTask
 from workflow.serializers import WorkerTaskSerializer
+
 from .models import PasswordResetRequest, User
 from .permissions import IsActiveStaff, IsAdminRole, IsProviderRole
 from .serializers import (
     AdminCreateStaffSerializer,
     AdminUpdateStaffSerializer,
+    AdminWorkerSummaryResponseSerializer,
+    ApiErrorResponseSerializer,
+    ApiMessageResponseSerializer,
+    ApiTokenResponseSerializer,
+    ChangeOwnPasswordResponseSerializer,
     ChangeOwnPasswordSerializer,
     ForgotPasswordSerializer,
+    PaginatedWorkerResponseSerializer,
     PasswordResetRequestSerializer,
     ProviderCreateWorkerSerializer,
     ProviderUpdateWorkerSerializer,
     ResetPasswordSerializer,
     StaffLoginSerializer,
+    StaffRefreshRequestSerializer,
     StaffUserSerializer,
     WorkerWithStatsSerializer,
+    WorkerTaskDetailResponseSerializer,
+)
+
+AdminOrganizationWorkersResponseSerializer = inline_serializer(
+    name="AdminOrganizationWorkersResponse",
+    fields={
+        "organization": inline_serializer(
+            name="AdminOrganizationBrief",
+            fields={
+                "id": serializers.CharField(),
+                "name": serializers.CharField(),
+                "category": serializers.CharField(),
+            },
+        ),
+        "count": serializers.IntegerField(),
+        "page": serializers.IntegerField(),
+        "pageSize": serializers.IntegerField(),
+        "totalPages": serializers.IntegerField(),
+        "results": WorkerWithStatsSerializer(many=True),
+    },
+)
+
+PaginatedAuditLogResponseSerializer = inline_serializer(
+    name="PaginatedAuditLogResponse",
+    fields={
+        "count": serializers.IntegerField(),
+        "page": serializers.IntegerField(),
+        "pageSize": serializers.IntegerField(),
+        "totalPages": serializers.IntegerField(),
+        "results": AuditLogSerializer(many=True),
+    },
 )
 
 REFRESH_COOKIE_NAME = "civicshield_refresh"
@@ -86,6 +128,15 @@ class StaffLoginView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        request=StaffLoginSerializer,
+        responses={
+            200: ApiTokenResponseSerializer,
+            401: ApiErrorResponseSerializer,
+        },
+        description="Authenticate staff using username or email and password.",
+        tags=["authentication"],
+    )
     def post(self, request):
         serializer = StaffLoginSerializer(data=request.data)
         if not serializer.is_valid():
@@ -141,6 +192,15 @@ class StaffRefreshView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        request=StaffRefreshRequestSerializer,
+        responses={
+            200: ApiTokenResponseSerializer,
+            401: ApiErrorResponseSerializer,
+        },
+        description="Refresh staff access and refresh tokens.",
+        tags=["authentication"],
+    )
     def post(self, request):
         token_str = (request.data.get("refresh") or request.COOKIES.get(REFRESH_COOKIE_NAME) or "").strip()
         if not token_str:
@@ -180,6 +240,13 @@ class StaffRefreshView(APIView):
 class StaffLogoutView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        request=StaffRefreshRequestSerializer,
+        responses={200: ApiMessageResponseSerializer},
+        description="Sign out staff and invalidate the supplied refresh token.",
+        tags=["authentication"],
+    )
+
     def post(self, request):
         token_str = (request.data.get("refresh") or request.COOKIES.get(REFRESH_COOKIE_NAME) or "").strip()
         if token_str:
@@ -206,6 +273,12 @@ class StaffLogoutView(APIView):
 class StaffMeView(APIView):
     permission_classes = [IsActiveStaff]
 
+    @extend_schema(
+        responses={200: StaffUserSerializer},
+        description="Return the authenticated staff user's profile.",
+        tags=["authentication"],
+    )
+
     def get(self, request):
         return Response(StaffUserSerializer(request.user).data)
 
@@ -213,6 +286,15 @@ class StaffMeView(APIView):
 class ChangeOwnPasswordView(APIView):
     permission_classes = [IsActiveStaff]
 
+    @extend_schema(
+        request=ChangeOwnPasswordSerializer,
+        responses={
+            200: ChangeOwnPasswordResponseSerializer,
+            400: ApiErrorResponseSerializer,
+        },
+        description="Change the authenticated staff user's password.",
+        tags=["authentication"],
+    )
     def post(self, request):
         serializer = ChangeOwnPasswordSerializer(data=request.data, context={"user": request.user})
         if not serializer.is_valid():
@@ -240,6 +322,12 @@ class ForgotPasswordView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        request=ForgotPasswordSerializer,
+        responses={200: ApiMessageResponseSerializer},
+        description="Submit a staff password reset request.",
+        tags=["authentication"],
+    )
     def post(self, request):
         serializer = ForgotPasswordSerializer(data=request.data)
         if not serializer.is_valid():
@@ -280,6 +368,11 @@ class ForgotPasswordView(APIView):
 class AdminUsersListCreateView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        responses={200: StaffUserSerializer(many=True)},
+        description="List staff accounts. Results can be filtered by role and organization.",
+        tags=["admin - users"],
+    )
     def get(self, request):
         qs = User.objects.select_related("organization").order_by("name", "username")
         role = request.query_params.get("role")
@@ -290,6 +383,15 @@ class AdminUsersListCreateView(APIView):
             qs = qs.filter(organization_id=org_id)
         return Response(StaffUserSerializer(qs, many=True).data)
 
+    @extend_schema(
+        request=AdminCreateStaffSerializer,
+        responses={
+            201: StaffUserSerializer,
+            400: ApiErrorResponseSerializer,
+        },
+        description="Create a new staff account.",
+        tags=["admin - users"],
+    )
     def post(self, request):
         serializer = AdminCreateStaffSerializer(data=request.data)
         if not serializer.is_valid():
@@ -321,6 +423,16 @@ class AdminUsersListCreateView(APIView):
 class AdminUserDetailView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        request=AdminUpdateStaffSerializer,
+        responses={
+            200: StaffUserSerializer,
+            400: ApiErrorResponseSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+        description="Update an existing staff account.",
+        tags=["admin - users"],
+    )
     def patch(self, request, user_id: int):
         target = User.objects.select_related("organization").filter(pk=user_id).first()
         if target is None:
@@ -377,6 +489,16 @@ class AdminUserDetailView(APIView):
 class AdminResetUserPasswordView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        request=ResetPasswordSerializer,
+        responses={
+            200: ApiMessageResponseSerializer,
+            400: ApiErrorResponseSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+        description="Reset a staff user's password.",
+        tags=["admin - users"],
+    )
     def post(self, request, user_id: int):
         target = User.objects.select_related("organization").filter(pk=user_id).first()
         if target is None:
@@ -413,6 +535,11 @@ class AdminResetUserPasswordView(APIView):
 class AdminWorkerSummaryView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        responses={200: AdminWorkerSummaryResponseSerializer},
+        description="Return worker and organization statistics for administrators.",
+        tags=["admin - workers"],
+    )
     def get(self, request):
         workers = User.objects.filter(role=User.Role.WORKER)
         orgs = (
@@ -512,7 +639,14 @@ def _filter_workers_queryset(request, base_qs):
 class AdminWorkersListView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        responses={200: PaginatedWorkerResponseSerializer},
+        description="List and filter workers with task statistics.",
+        tags=["admin - workers"],
+        operation_id="admin_workers_list",
+    )
     def get(self, request):
+
         qs = _filter_workers_queryset(request, worker_stats_queryset())
         items, meta = paginate_queryset(qs, request)
         return Response(
@@ -526,7 +660,17 @@ class AdminWorkersListView(APIView):
 class AdminWorkerDetailView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        responses={
+            200: WorkerTaskDetailResponseSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+        description="Retrieve a worker's profile and assigned tasks.",
+        tags=["admin - workers"],
+        operation_id="admin_worker_retrieve",
+    )
     def get(self, request, worker_id: int):
+
         worker = worker_stats_queryset().filter(pk=worker_id).first()
         if worker is None:
             return Response({"code": "not_found", "message": "Worker not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -543,7 +687,16 @@ class AdminWorkerDetailView(APIView):
 class AdminOrganizationWorkersView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        responses={
+            200: AdminOrganizationWorkersResponseSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+        description="List workers belonging to a specific organization.",
+        tags=["admin - workers"],
+    )
     def get(self, request, org_id: int):
+
         org = Organization.objects.filter(pk=org_id).first()
         if org is None:
             return Response({"code": "not_found", "message": "Organization not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -569,31 +722,73 @@ class AdminOrganizationWorkersView(APIView):
 class AdminPasswordResetListView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        responses={200: PasswordResetRequestSerializer(many=True)},
+        description="List staff password reset requests.",
+        tags=["admin - password resets"],
+        operation_id="admin_password_reset_list",
+    )
     def get(self, request):
-        qs = PasswordResetRequest.objects.select_related("user", "resolved_by")
+        qs = PasswordResetRequest.objects.select_related(
+            "user",
+            "resolved_by",
+        )
         status_filter = request.query_params.get("status")
+
         if status_filter in PasswordResetRequest.Status.values:
             qs = qs.filter(status=status_filter)
-        return Response(PasswordResetRequestSerializer(qs[:50], many=True).data)
+
+        return Response(
+            PasswordResetRequestSerializer(qs[:50], many=True).data
+        )
 
 
 class AdminPasswordResetDismissView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        request=None,
+        responses={
+            200: PasswordResetRequestSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+        description="Dismiss a password reset request.",
+        tags=["admin - password resets"],
+        operation_id="admin_password_reset_dismiss",
+    )
     def post(self, request, reset_id: int):
         req = PasswordResetRequest.objects.filter(pk=reset_id).first()
+
         if req is None:
-            return Response({"code": "not_found", "message": "Reset request not found."}, status=status.HTTP_404_NOT_FOUND)
+            return Response(
+                {
+                    "code": "not_found",
+                    "message": "Reset request not found.",
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
         req.status = PasswordResetRequest.Status.DISMISSED
         req.resolved_by = request.user
         req.resolved_at = timezone.now()
-        req.save(update_fields=["status", "resolved_by", "resolved_at"])
-        return Response(PasswordResetRequestSerializer(req).data)
+        req.save(
+            update_fields=[
+                "status",
+                "resolved_by",
+                "resolved_at",
+            ]
+        )
 
+        return Response(PasswordResetRequestSerializer(req).data)
 
 class AdminAuditLogsView(APIView):
     permission_classes = [IsAdminRole]
 
+    @extend_schema(
+        responses={200: PaginatedAuditLogResponseSerializer},
+        description="List paginated audit logs. Results can be filtered by action.",
+        tags=["admin - audit logs"],
+    )
     def get(self, request):
         qs = AuditLog.objects.select_related("organization")
         action = request.query_params.get("action")
@@ -609,6 +804,11 @@ class AdminAuditLogsView(APIView):
 class ProviderWorkersListCreateView(APIView):
     permission_classes = [IsProviderRole]
 
+    @extend_schema(
+        responses={200: WorkerWithStatsSerializer(many=True)},
+        description="List workers belonging to the authenticated provider's organization.",
+        tags=["provider - workers"],
+    )
     def get(self, request):
         qs = worker_stats_queryset().filter(organization=request.user.organization)
         q = (request.query_params.get("q") or "").strip()
@@ -629,6 +829,15 @@ class ProviderWorkersListCreateView(APIView):
         qs = qs.order_by("name", "username")
         return Response(WorkerWithStatsSerializer(qs, many=True).data)
 
+    @extend_schema(
+        request=ProviderCreateWorkerSerializer,
+        responses={
+            201: WorkerWithStatsSerializer,
+            400: ApiErrorResponseSerializer,
+        },
+        description="Create a worker in the authenticated provider's organization.",
+        tags=["provider - workers"],
+    )
     def post(self, request):
         serializer = ProviderCreateWorkerSerializer(data=request.data)
         if not serializer.is_valid():
@@ -674,6 +883,14 @@ class ProviderWorkerDetailView(APIView):
             .first()
         )
 
+    @extend_schema(
+        responses={
+            200: WorkerTaskDetailResponseSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+        description="Retrieve a worker's profile and assigned tasks within the provider's organization.",
+        tags=["provider - workers"],
+    )
     def get(self, request, worker_id: int):
         worker = self._get_org_worker(request, worker_id)
         if worker is None:
@@ -690,6 +907,16 @@ class ProviderWorkerDetailView(APIView):
             }
         )
 
+    @extend_schema(
+        request=ProviderUpdateWorkerSerializer,
+        responses={
+            200: WorkerWithStatsSerializer,
+            400: ApiErrorResponseSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+        description="Update a worker within the authenticated provider's organization.",
+        tags=["provider - workers"],
+    )
     def patch(self, request, worker_id: int):
         worker = User.objects.filter(
             pk=worker_id,
@@ -748,6 +975,16 @@ class ProviderWorkerDetailView(APIView):
 class ProviderWorkerResetPasswordView(APIView):
     permission_classes = [IsProviderRole]
 
+    @extend_schema(
+        request=ResetPasswordSerializer,
+        responses={
+            200: ApiMessageResponseSerializer,
+            400: ApiErrorResponseSerializer,
+            404: ApiErrorResponseSerializer,
+        },
+        description="Reset a worker's password within the authenticated provider's organization.",
+        tags=["provider - workers"],
+    )
     def post(self, request, worker_id: int):
         worker = User.objects.filter(
             pk=worker_id,
@@ -794,6 +1031,11 @@ class ProviderWorkerResetPasswordView(APIView):
 class ProviderPasswordResetListView(APIView):
     permission_classes = [IsProviderRole]
 
+    @extend_schema(
+        responses={200: PasswordResetRequestSerializer(many=True)},
+        description="List pending worker password reset requests for the provider's organization.",
+        tags=["provider - password resets"],
+    )
     def get(self, request):
         qs = PasswordResetRequest.objects.select_related("user", "resolved_by").filter(
             user__role=User.Role.WORKER,
