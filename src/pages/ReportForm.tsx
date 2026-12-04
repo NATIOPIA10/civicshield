@@ -10,6 +10,48 @@ import { usePageTitle } from "../usePageTitle";
 import { useTranslation } from "react-i18next";
 
 const MIN_DESCRIPTION = 20;
+type VoiceLanguage = "en-US" | "am-ET" | "om-ET" | "drs-ET";
+
+const VOICE_LANGUAGES: { code: VoiceLanguage; name: string }[] = [
+  { code: "en-US", name: "English" },
+  { code: "am-ET", name: "Amharic" },
+  { code: "om-ET", name: "Afaan Oromo" },
+  { code: "drs-ET", name: "Gedeoffa" },
+];
+
+interface SpeechRecognitionResultItem {
+  transcript: string;
+  isFinal: boolean;
+}
+
+interface SpeechRecognitionResultLike
+  extends ArrayLike<SpeechRecognitionResultItem> {
+  isFinal: boolean;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+  resultIndex: number;
+}
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+declare global {
+  interface Window {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  }
+}
 
 function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
@@ -50,6 +92,10 @@ export default function ReportForm() {
   const fromLink = params.get("category");
   const [category, setCategory] = useState<CategoryId | "">(CATEGORIES.some((c) => c.id === fromLink) ? (fromLink as CategoryId) : "");
   const [description, setDescription] = useState("");
+  const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage>("en-US");
+const [isListening, setIsListening] = useState(false);
+const [voiceMessage, setVoiceMessage] = useState("");
+const [recognition, setRecognition] = useState<SpeechRecognitionLike | null>(null);
   const [area, setArea] = useState("");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [photo, setPhoto] = useState<PhotoValue | null>(null);
@@ -68,6 +114,106 @@ export default function ReportForm() {
       },
       () => setGeoMsg(t("Location was not shared. Describe the place in the box above instead."))
     );
+  };
+    const startVoiceRecording = () => {
+    const SpeechRecognitionAPI =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognitionAPI) {
+      setVoiceMessage(
+        "Voice recognition is not supported in this browser. Please use Google Chrome or type your description."
+      );
+      return;
+    }
+
+    if (isListening) {
+      recognition?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const speech = new SpeechRecognitionAPI();
+
+    speech.lang = voiceLanguage;
+    speech.continuous = true;
+    speech.interimResults = true;
+
+    speech.onresult = (event) => {
+  let spokenText = "";
+
+  for (let i = event.resultIndex; i < event.results.length; i++) {
+    if (event.results[i].isFinal) {
+      spokenText += event.results[i][0].transcript + " ";
+    }
+  }
+
+  if (spokenText.trim()) {
+    setDescription((previous) => {
+      const existing = previous.trim();
+      return existing
+        ? `${existing} ${spokenText.trim()}`
+        : spokenText.trim();
+    });
+  }
+};
+
+   speech.onerror = (event) => {
+  setIsListening(false);
+  setRecognition(null);
+
+  let message = "";
+
+  if (event.error === "not-allowed") {
+    message =
+      voiceLanguage === "am-ET"
+        ? "የማይክሮፎን ፈቃድ አልተሰጠም።"
+        : voiceLanguage === "om-ET"
+          ? "Hayyama maayikirofoonii hin kennamne."
+          : "Microphone permission denied. Please allow microphone access.";
+  } else if (event.error === "no-speech") {
+    message =
+      voiceLanguage === "am-ET"
+        ? "ድምፅ አልተሰማም። እንደገና ይሞክሩ።"
+        : voiceLanguage === "om-ET"
+          ? "Sagaleen hin dhaga'amne. Irra deebi'aa yaalaa."
+          : "No speech detected. Please try again.";
+  } else if (event.error === "language-not-supported") {
+    message = `Speech recognition does not support ${voiceLanguage}. Please select another language or type your report.`;
+  } else if (event.error === "network") {
+    message =
+      voiceLanguage === "am-ET"
+        ? "የኔትወርክ ችግር አለ። ኢንተርኔትዎን ያረጋግጡ።"
+        : voiceLanguage === "om-ET"
+          ? "Rakkoon neetworkii jira. Intarneetii keessan mirkaneessaa."
+          : "Network error. Please check your internet connection.";
+  } else {
+    message = `Voice recognition failed (${event.error}). You can still type your report.`;
+  }
+
+  setVoiceMessage(message);
+};
+    speech.onend = () => {
+      setIsListening(false);
+      setRecognition(null);
+    };
+
+    try {
+      speech.start();
+      setRecognition(speech);
+      setIsListening(true);
+      setVoiceMessage(
+  voiceLanguage === "am-ET"
+    ? "እያዳመጥኩ ነው... እባክዎ ወደ ማይክሮፎኑ በግልጽ ይናገሩ።"
+    : voiceLanguage === "om-ET"
+      ? "Dhaggeeffachaa jira... Maayikirofoonii keessanitti ifatti dubbadhaa."
+      : voiceLanguage === "drs-ET"
+        ? "Listening..."
+        : "Listening... Speak clearly into your microphone."
+);
+    } catch {
+      setVoiceMessage("Could not start the microphone. Please try again.");
+      setIsListening(false);
+    }
   };
 
   const submit = async (e: FormEvent) => {
@@ -168,8 +314,73 @@ export default function ReportForm() {
 
           <Section n={2} title={t("Describe the problem")}>
             <label htmlFor="desc" className="block text-sm font-semibold">{t("What is happening?")}</label>
-            <p className="mt-1 text-sm text-muted">{t("Say what is wrong, since when, and anything that helps the team find it.")}</p>
-            <textarea id="desc" rows={5} value={description} onChange={(e) => setDescription(e.target.value)} className="input mt-2" />
+            <p className="mt-1 text-sm text-muted">
+  {t("Say what is wrong, since when, and anything that helps the team find it.")}
+</p>
+
+<div className="mt-3 flex flex-wrap items-end gap-3">
+  <div className="min-w-0 flex-1">
+   <label htmlFor="voice-language" className="mb-1 block text-sm font-semibold">
+  {voiceLanguage === "am-ET"
+    ? "የድምፅ ቋንቋ"
+    : voiceLanguage === "om-ET"
+      ? "Afaan sagalee"
+      : voiceLanguage === "drs-ET"
+        ? "Dooqa"
+        : "Voice language"}
+</label>
+    <select
+      id="voice-language"
+      value={voiceLanguage}
+      onChange={(e) => setVoiceLanguage(e.target.value as VoiceLanguage)}
+      disabled={isListening}
+      className="input"
+    >
+      {VOICE_LANGUAGES.map((language) => (
+        <option key={language.code} value={language.code}>
+          {language.name}
+        </option>
+      ))}
+    </select>
+  </div>
+
+  <button
+    type="button"
+    onClick={startVoiceRecording}
+    className={isListening ? "btn btn-secondary" : "btn btn-primary"}
+  >
+   <span aria-hidden="true">🎤</span>
+    {isListening
+  ? voiceLanguage === "am-ET"
+    ? "ቀረጻውን አቁም"
+    : voiceLanguage === "om-ET"
+      ? "Galmee dhaabi"
+      : voiceLanguage === "drs-ET"
+        ? "Galmeessa agarsi"
+        : "Stop recording"
+  : voiceLanguage === "am-ET"
+    ? "መቅዳት ጀምር"
+    : voiceLanguage === "om-ET"
+      ? "Galmee jalqabi"
+      : voiceLanguage === "drs-ET"
+        ? "Galmeessa jalqabi"
+        : "Start recording"}
+  </button>
+</div>
+
+{voiceMessage && (
+  <p className="mt-2 text-sm text-muted" aria-live="polite">
+    {voiceMessage}
+  </p>
+)}
+
+<textarea
+  id="desc"
+  rows={5}
+  value={description}
+  onChange={(e) => setDescription(e.target.value)}
+  className="input mt-3"
+/>
             <div className="mt-1 flex justify-between gap-3 text-sm">
               <span>{err("description")}</span>
               <span className={missing === 0 ? "text-civic" : "text-muted"} aria-live="polite">
