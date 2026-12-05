@@ -27,6 +27,7 @@ import type {
   Status,
   WorkerDashboardData,
   WorkerNotification,
+  WorkerPerformanceResult,
   WorkerTask,
   WorkerTaskPriority,
   WorkerTaskStatus,
@@ -1333,6 +1334,63 @@ export async function listProviderWorkers(
     );
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function listProviderWorkerPerformance(
+  session: StaffSession
+): Promise<WorkerPerformanceResult | null> {
+  if (session.role !== "provider" || !session.orgId) return null;
+  if (API_BASE) {
+    const res = await apiRequest<WorkerPerformanceResult>(
+      "/provider/workers/performance"
+    );
+    return res.ok ? res.data : null;
+  }
+
+  await wait(80);
+  const tasks = loadTasks();
+  let rows = loadUsers()
+    .filter((u) => u.role === "worker" && u.orgId === session.orgId && u.isActive !== false)
+    .map((u) => toWorkerWithStats(u, tasks));
+
+  const ranked = rows.map((w) => {
+    const assigned = w.assignedTasksCount;
+    const completed = w.completedTasksCount;
+    const overdue = w.overdueTasksCount;
+    const completionRate = assigned > 0 ? completed / assigned : 0;
+    return {
+      rank: 0,
+      worker: w,
+      assignedTasks: assigned,
+      completedTasks: completed,
+      pendingTasks: w.pendingTasksCount,
+      inProgressTasks: w.inProgressTasksCount,
+      overdueTasks: overdue,
+      completionRate,
+    };
+  });
+
+  ranked.sort(
+    (a, b) =>
+      b.completionRate - a.completionRate ||
+      b.completedTasks - a.completedTasks ||
+      a.overdueTasks - b.overdueTasks ||
+      a.worker.name.localeCompare(b.worker.name)
+  );
+
+  ranked.forEach((item, i) => {
+    item.rank = i + 1;
+  });
+
+  const orgs = loadOrgs();
+  const orgName = orgs.find((o) => o.id === session.orgId)?.name ?? session.orgId;
+
+  return {
+    organizationId: session.orgId,
+    organizationName: orgName,
+    totalWorkers: ranked.length,
+    results: ranked,
+  };
 }
 
 export async function createProviderWorker(

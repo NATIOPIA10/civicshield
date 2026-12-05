@@ -31,6 +31,11 @@ const ITEMS: NavItem[] = [
   { to: "/staff/users", label: "Staff accounts", icon: "users", roles: ["admin"] },
   { to: "/staff/provider/workers", label: "Workers", icon: "users", roles: ["provider"] },
   { to: "/staff/worker", label: "My dashboard", icon: "briefcase", roles: ["worker"] },
+  { to: "/staff/worker/tasks", label: "Assigned tasks", icon: "clipboard", roles: ["worker"] },
+  { to: "/staff/worker/submit-report", label: "Submit report", icon: "camera", roles: ["worker"] },
+  { to: "/staff/worker/reports", label: "Report history", icon: "checkCircle", roles: ["worker"] },
+  { to: "/staff/worker/notifications", label: "Notifications", icon: "bell", roles: ["worker"] },
+  { to: "/staff/worker/profile", label: "Profile", icon: "user", roles: ["worker"] },
 ];
 
 export default function StaffLayout() {
@@ -202,7 +207,14 @@ export default function StaffLayout() {
                   to={i.to}
                   end={i.to === "/staff" || i.to === "/staff/worker"}
                   className={({ isActive }) =>
-                    item(isActive || (i.to === "/staff" && pathname.startsWith("/staff/report/")))
+                    item(
+                      isActive ||
+                        (i.to === "/staff" && pathname.startsWith("/staff/report/")) ||
+                        (i.to === "/staff/worker/tasks" && pathname.startsWith("/staff/worker/tasks/")) ||
+                        (i.to === "/staff/worker/reports" && pathname.startsWith("/staff/worker/reports/")) ||
+                        (i.to === "/staff/worker/submit-report" &&
+                          pathname.startsWith("/staff/worker/submit-report/"))
+                    )
                   }
                 >
                   <Icon name={i.icon} className="h-5 w-5" />
