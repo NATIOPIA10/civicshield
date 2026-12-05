@@ -1,5 +1,6 @@
 from datetime import timedelta
 from django.utils import timezone
+from django.core.cache import cache
 from rest_framework import status
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -12,6 +13,7 @@ from .models import PasswordResetRequest, User
 
 class Phase1AuthAndWorkerManagementTests(APITestCase):
     def setUp(self):
+        cache.clear()
         self.org_water = Organization.objects.create(
             name="Water Utility",
             category=Organization.Category.WATER,

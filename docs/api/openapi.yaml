@@ -62,6 +62,7 @@ paths:
               schema: { $ref: '#/components/schemas/PublicReportView' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '400': { $ref: '#/components/responses/ValidationError' }
 
   /public/reports/feedback:
     post:
@@ -76,6 +77,7 @@ paths:
         '204': { description: Feedback saved }
         '400': { $ref: '#/components/responses/ValidationError' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '409':
           description: Report is not closed yet, or feedback was already given
           content:
