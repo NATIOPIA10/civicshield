@@ -173,6 +173,19 @@ export default function WorkerDashboard() {
           position: data.profile.position || t("Field worker"),
           organization: data.profile.organizationName || session.organizationName || "",
         })}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link to="/staff/worker/tasks" className="btn btn-secondary btn-sm">
+              {t("Assigned tasks")}
+            </Link>
+            <Link to="/staff/worker/submit-report" className="btn btn-primary btn-sm">
+              {t("Submit report")}
+            </Link>
+            <Link to="/staff/worker/reports" className="btn btn-ghost btn-sm">
+              {t("Report history")}
+            </Link>
+          </div>
+        }
       />
 
       {session.mustChangePassword && (
@@ -297,6 +310,9 @@ export default function WorkerDashboard() {
                       </div>
 
                       <div className="flex flex-wrap gap-2">
+                        <Link to={`/staff/worker/tasks/${task.id}`} className="btn btn-ghost btn-sm">
+                          {t("View details")}
+                        </Link>
                         {task.status === "pending" && (
                           <button
                             type="button"
@@ -308,17 +324,25 @@ export default function WorkerDashboard() {
                           </button>
                         )}
                         {(task.status === "pending" || task.status === "in_progress") && (
-                          <button
-                            type="button"
-                            disabled={taskBusyId === task.id}
-                            onClick={() => {
-                              setCompletingTask(task);
-                              setCompletionNotes(task.completionNotes ?? "");
-                            }}
-                            className="btn btn-primary btn-sm"
-                          >
-                            {t("Mark completed")}
-                          </button>
+                          <>
+                            <Link
+                              to={`/staff/worker/submit-report/${task.id}`}
+                              className="btn btn-secondary btn-sm"
+                            >
+                              {t("Submit report")}
+                            </Link>
+                            <button
+                              type="button"
+                              disabled={taskBusyId === task.id}
+                              onClick={() => {
+                                setCompletingTask(task);
+                                setCompletionNotes(task.completionNotes ?? "");
+                              }}
+                              className="btn btn-primary btn-sm"
+                            >
+                              {t("Mark completed")}
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import PublicLayout, { Contained } from "./components/PublicLayout";
 import StaffLayout from "./components/StaffLayout";
@@ -14,6 +14,15 @@ import StaffReport from "./pages/StaffReport";
 import TrackReport from "./pages/TrackReport";
 import UsersPage from "./pages/UsersPage";
 import WorkerDashboard from "./pages/WorkerDashboard";
+import { WorkerDashboardPage } from "./worker/pages/WorkerDashboardPage";
+import { WorkerNotificationsPage } from "./worker/pages/WorkerNotificationsPage";
+import { WorkerProfilePage } from "./worker/pages/WorkerProfilePage";
+import { WorkerReportDetailPage } from "./worker/pages/WorkerReportDetailPage";
+import { WorkerReportsPage } from "./worker/pages/WorkerReportsPage";
+import { WorkerSubmitReportPage } from "./worker/pages/WorkerSubmitReportPage";
+import { WorkerTaskDetailPage } from "./worker/pages/WorkerTaskDetailPage";
+import { WorkerTasksPage } from "./worker/pages/WorkerTasksPage";
+import { WorkerPathRedirect, WorkerPortalShell } from "./worker/routes/WorkerRoutes";
 
 export default function App() {
   const { t } = useTranslation();
@@ -30,6 +39,9 @@ export default function App() {
         </Route>
       </Route>
 
+      <Route path="worker/login" element={<Navigate to="/staff" replace />} />
+      <Route path="worker/*" element={<WorkerPathRedirect />} />
+
       <Route path="staff" element={<StaffLayout />}>
         <Route index element={<StaffArea />} />
         <Route path="dashboard" element={<Dashboard />} />
@@ -37,7 +49,18 @@ export default function App() {
         <Route path="organizations" element={<OrganizationsPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="provider/workers" element={<ProviderWorkersPage />} />
-        <Route path="worker" element={<WorkerDashboard />} />
+        <Route path="worker" element={<WorkerPortalShell />}>
+          <Route index element={<WorkerDashboard />} />
+          <Route path="dashboard" element={<WorkerDashboardPage />} />
+          <Route path="tasks" element={<WorkerTasksPage />} />
+          <Route path="tasks/:id" element={<WorkerTaskDetailPage />} />
+          <Route path="submit-report" element={<WorkerSubmitReportPage />} />
+          <Route path="submit-report/:taskId" element={<WorkerSubmitReportPage />} />
+          <Route path="reports" element={<WorkerReportsPage />} />
+          <Route path="reports/:id" element={<WorkerReportDetailPage />} />
+          <Route path="notifications" element={<WorkerNotificationsPage />} />
+          <Route path="profile" element={<WorkerProfilePage />} />
+        </Route>
         <Route path="report/:id" element={<StaffReport />} />
       </Route>
     </Routes>

@@ -146,6 +146,26 @@ export interface WorkerWithStats extends StaffUser {
   overdueTasksCount: number;
 }
 
+/** A single worker's performance entry in a provider ranking. */
+export interface WorkerPerformanceEntry {
+  rank: number;
+  worker: WorkerWithStats;
+  assignedTasks: number;
+  completedTasks: number;
+  pendingTasks: number;
+  inProgressTasks: number;
+  overdueTasks: number;
+  completionRate: number; // 0..1
+}
+
+/** Provider worker performance ranking response. */
+export interface WorkerPerformanceResult {
+  organizationId: string;
+  organizationName: string;
+  totalWorkers: number;
+  results: WorkerPerformanceEntry[];
+}
+
 export type WorkerTaskStatus = "pending" | "in_progress" | "completed";
 export type WorkerTaskPriority = "low" | "medium" | "high" | "urgent";
 
@@ -285,3 +305,93 @@ export type StaffAction =
   | { type: "change_category"; category: CategoryId; reason: string }
   | { type: "reassign"; orgId: string }
   | { type: "set_visibility"; hidePhoto: boolean; hideLocation: boolean; hideEvidence?: boolean };
+
+/* ---------------- Service Provider Portal Types ---------------- */
+
+export type ProviderReportStatus =
+  | "submitted"
+  | "under_review"
+  | "approved"
+  | "rejected"
+  | "revision_requested";
+
+export interface ProviderCompletionReport {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  workerId: string;
+  workerName: string;
+  workerUsername: string;
+  orgId: string;
+  organizationName: string;
+  category: CategoryId;
+  area: string;
+  summary: string;
+  actionTaken: string;
+  materialsUsed: string;
+  hoursSpent: number;
+  completedAt: string;
+  submittedAt: string;
+  updatedAt: string;
+  status: ProviderReportStatus;
+  reviewerName?: string | null;
+  reviewerComment?: string | null;
+  reviewedAt?: string | null;
+  images: { id: string; name: string; dataUrl: string; caption: string; uploadedAt: string }[];
+  statusHistory: {
+    id: string;
+    status: ProviderReportStatus;
+    timestamp: string;
+    actor: string;
+    note: string;
+  }[];
+}
+
+export interface ProviderReportReviewInput {
+  action: "approve" | "reject" | "revision_requested";
+  feedback: string;
+}
+
+export interface ProviderStats {
+  totalWorkers: number;
+  activeWorkers: number;
+  totalAssignments: number;
+  pendingAssignments: number;
+  inProgressAssignments: number;
+  completedAssignments: number;
+  overdueAssignments: number;
+  reportsAwaitingReview: number;
+  reportsApproved: number;
+  reportsRejected: number;
+  reportsRevisionRequested: number;
+  completionRate: number;
+}
+
+export interface ProviderAssignment {
+  id: string;
+  title: string;
+  description: string;
+  reportRef?: string;
+  workerId: string;
+  workerName: string;
+  workerUsername: string;
+  category: CategoryId;
+  priority: WorkerTaskPriority;
+  status: WorkerTaskStatus;
+  dueDate?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  isOverdue: boolean;
+  completionReportId?: string | null;
+}
+
+export interface ProviderNotification {
+  id: string;
+  title: string;
+  message: string;
+  kind: string;
+  isRead: boolean;
+  createdAt: string;
+  relatedTaskId?: string | null;
+  relatedReportId?: string | null;
+}
