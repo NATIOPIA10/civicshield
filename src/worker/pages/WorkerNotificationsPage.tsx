@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Icon, IconName } from "../../components/icons";
@@ -12,6 +13,10 @@ const KIND_META: Record<NotificationKind, { label: string; icon: IconName; cls: 
   report_status: { label: "Report Review", icon: "checkCircle", cls: "bg-civic-soft text-civic" },
   system: { label: "Safety / Ops", icon: "shield", cls: "bg-signal-soft text-signal" },
 };
+=======
+import { PageHeader } from "../../components/ui";
+import { useWorkerData } from "../context/WorkerDataContext";
+>>>>>>> main
 
 export function WorkerNotificationsPage() {
   const {
@@ -20,6 +25,7 @@ export function WorkerNotificationsPage() {
     unreadNotificationsCount,
     markNotificationRead,
     markAllNotificationsRead,
+<<<<<<< HEAD
     clearLocalNotifications,
   } = useWorkerData();
 
@@ -193,6 +199,47 @@ export function WorkerNotificationsPage() {
               </li>
             );
           })}
+=======
+  } = useWorkerData();
+
+  if (loading) return <p className="text-muted">Loading notifications...</p>;
+
+  return (
+    <div>
+      <PageHeader
+        title="Notifications"
+        actions={unreadNotificationsCount > 0 ? (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={markAllNotificationsRead}>
+            Mark all read
+          </button>
+        ) : undefined}
+      />
+      {notifications.length === 0 ? (
+        <div className="card p-6 text-center text-muted">No notifications yet.</div>
+      ) : (
+        <ul className="grid gap-3">
+          {notifications.map((item) => (
+            <li
+              key={item.id}
+              className={`card p-4 ${item.isRead ? "bg-paper" : "border-civic/40"}`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="font-semibold">{item.title}</h2>
+                {!item.isRead && (
+                  <button
+                    type="button"
+                    className="link shrink-0 text-sm"
+                    onClick={() => markNotificationRead(item.id)}
+                  >
+                    Mark read
+                  </button>
+                )}
+              </div>
+              <p className="mt-1 text-sm text-muted">{item.message}</p>
+              <p className="mt-2 text-xs text-muted">{new Date(item.createdAt).toLocaleString()}</p>
+            </li>
+          ))}
+>>>>>>> main
         </ul>
       )}
     </div>

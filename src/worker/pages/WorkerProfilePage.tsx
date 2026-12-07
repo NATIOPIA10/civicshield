@@ -24,7 +24,10 @@ export function WorkerProfilePage() {
   const [compactTaskCards, setCompactTaskCards] = useState(
     worker?.preferences.compactTaskCards ?? false
   );
+<<<<<<< HEAD
 
+=======
+>>>>>>> main
   const [profileFeedback, setProfileFeedback] = useState<{
     tone: "success" | "error";
     text: string;
@@ -52,9 +55,15 @@ export function WorkerProfilePage() {
 
   if (!worker) return null;
 
+<<<<<<< HEAD
   const handleProfileSave = async (e: FormEvent) => {
     e.preventDefault();
     const res = await updateProfile({
+=======
+  const handleProfileSave = async (event: FormEvent) => {
+    event.preventDefault();
+    const result = await updateProfile({
+>>>>>>> main
       phone,
       email,
       emergencyContact,
@@ -66,6 +75,7 @@ export function WorkerProfilePage() {
         compactTaskCards,
       },
     });
+<<<<<<< HEAD
     if (res.ok) {
       setProfileFeedback({ tone: "success", text: "Worker profile and preferences saved." });
     } else {
@@ -75,18 +85,35 @@ export function WorkerProfilePage() {
 
   const handlePasswordSave = async (e: FormEvent) => {
     e.preventDefault();
+=======
+    if (result.ok) {
+      setProfileFeedback({ tone: "success", text: "Worker profile and preferences saved." });
+    } else {
+      setProfileFeedback({ tone: "error", text: result.error ?? "Unable to save profile." });
+    }
+  };
+
+  const handlePasswordSave = async (event: FormEvent) => {
+    event.preventDefault();
+>>>>>>> main
     setPwFeedback(null);
     if (newPw !== confirmPw) {
       setPwFeedback({ tone: "error", text: "New password and confirmation do not match." });
       return;
     }
+<<<<<<< HEAD
     const res = await changePassword(currentPw, newPw);
     if (res.ok) {
+=======
+    const result = await changePassword(currentPw, newPw);
+    if (result.ok) {
+>>>>>>> main
       setCurrentPw("");
       setNewPw("");
       setConfirmPw("");
       setPwFeedback({ tone: "success", text: "Password updated successfully." });
     } else {
+<<<<<<< HEAD
       setPwFeedback({ tone: "error", text: res.error ?? "Could not change password." });
     }
   };
@@ -94,18 +121,39 @@ export function WorkerProfilePage() {
   const handleAvailabilityQuickSwitch = (next: WorkerAvailability) => {
     setAvailability(next);
     void updateProfile({ availability: next });
+=======
+      setPwFeedback({ tone: "error", text: result.error ?? "Could not change password." });
+    }
+  };
+
+  const handleAvailabilityQuickSwitch = async (next: WorkerAvailability) => {
+    setProfileFeedback(null);
+    const result = await updateProfile({ availability: next });
+    if (!result.ok) {
+      setProfileFeedback({ tone: "error", text: result.error ?? "Unable to update availability." });
+      return;
+    }
+    setAvailability(next);
+>>>>>>> main
   };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
+<<<<<<< HEAD
       {/* Identity Header */}
+=======
+>>>>>>> main
       <section className="card rounded-2xl p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <span className="grid h-16 w-16 place-items-center rounded-2xl bg-civic text-xl font-bold text-white">
               {worker.name
                 .split(" ")
+<<<<<<< HEAD
                 .map((p) => p.charAt(0))
+=======
+                .map((part) => part.charAt(0))
+>>>>>>> main
                 .slice(0, 2)
                 .join("")}
             </span>
@@ -135,7 +183,12 @@ export function WorkerProfilePage() {
               <button
                 key={key}
                 type="button"
+<<<<<<< HEAD
                 onClick={() => handleAvailabilityQuickSwitch(key)}
+=======
+                aria-pressed={worker.availability === key}
+                onClick={() => void handleAvailabilityQuickSwitch(key)}
+>>>>>>> main
                 className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   worker.availability === key
                     ? "bg-civic text-white"
@@ -165,6 +218,7 @@ export function WorkerProfilePage() {
       </section>
 
       <div className="grid gap-6 lg:grid-cols-12">
+<<<<<<< HEAD
         {/* Editable Contact & Preferences */}
         <form onSubmit={handleProfileSave} className="card space-y-4 rounded-2xl p-6 lg:col-span-7">
           <h2 className="text-lg font-bold text-ink">Contact Details & Preferences</h2>
@@ -190,6 +244,22 @@ export function WorkerProfilePage() {
                 id="prof-phone"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
+=======
+        <form onSubmit={handleProfileSave} className="card space-y-4 rounded-2xl p-6 lg:col-span-7">
+          <h2 className="text-lg font-bold text-ink">Contact Details &amp; Preferences</h2>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="prof-name" className="block text-sm font-semibold">Full Name</label>
+              <input id="prof-name" value={worker.name} disabled className="input mt-1 text-sm opacity-75" />
+            </div>
+            <div>
+              <label htmlFor="prof-phone" className="block text-sm font-semibold">Phone Number</label>
+              <input
+                id="prof-phone"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+>>>>>>> main
                 className="input mt-1 text-sm"
               />
             </div>
@@ -197,13 +267,18 @@ export function WorkerProfilePage() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
+<<<<<<< HEAD
               <label htmlFor="prof-email" className="block text-sm font-semibold">
                 Email Address
               </label>
+=======
+              <label htmlFor="prof-email" className="block text-sm font-semibold">Email Address</label>
+>>>>>>> main
               <input
                 id="prof-email"
                 type="email"
                 value={email}
+<<<<<<< HEAD
                 onChange={(e) => setEmail(e.target.value)}
                 className="input mt-1 text-sm"
               />
@@ -217,12 +292,25 @@ export function WorkerProfilePage() {
                 id="prof-zone"
                 value={assignedZone}
                 onChange={(e) => setAssignedZone(e.target.value)}
+=======
+                onChange={(event) => setEmail(event.target.value)}
+                className="input mt-1 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="prof-zone" className="block text-sm font-semibold">Assigned Service Zone</label>
+              <input
+                id="prof-zone"
+                value={assignedZone}
+                onChange={(event) => setAssignedZone(event.target.value)}
+>>>>>>> main
                 className="input mt-1 text-sm"
               />
             </div>
           </div>
 
           <div>
+<<<<<<< HEAD
             <label htmlFor="prof-emergency" className="block text-sm font-semibold">
               Emergency Contact
             </label>
@@ -230,6 +318,13 @@ export function WorkerProfilePage() {
               id="prof-emergency"
               value={emergencyContact}
               onChange={(e) => setEmergencyContact(e.target.value)}
+=======
+            <label htmlFor="prof-emergency" className="block text-sm font-semibold">Emergency Contact</label>
+            <input
+              id="prof-emergency"
+              value={emergencyContact}
+              onChange={(event) => setEmergencyContact(event.target.value)}
+>>>>>>> main
               className="input mt-1 text-sm"
             />
           </div>
@@ -240,7 +335,11 @@ export function WorkerProfilePage() {
               <input
                 type="checkbox"
                 checked={emailAlerts}
+<<<<<<< HEAD
                 onChange={(e) => setEmailAlerts(e.target.checked)}
+=======
+                onChange={(event) => setEmailAlerts(event.target.checked)}
+>>>>>>> main
                 className="h-4 w-4 rounded border-line text-civic focus:ring-civic"
               />
               <span>Receive daily dispatch summary alerts</span>
@@ -249,16 +348,27 @@ export function WorkerProfilePage() {
               <input
                 type="checkbox"
                 checked={urgentPushAlerts}
+<<<<<<< HEAD
                 onChange={(e) => setUrgentPushAlerts(e.target.checked)}
                 className="h-4 w-4 rounded border-line text-civic focus:ring-civic"
               />
               <span>Highlight urgent & overdue assignment reminders</span>
+=======
+                onChange={(event) => setUrgentPushAlerts(event.target.checked)}
+                className="h-4 w-4 rounded border-line text-civic focus:ring-civic"
+              />
+              <span>Highlight urgent &amp; overdue assignment reminders</span>
+>>>>>>> main
             </label>
             <label className="flex cursor-pointer items-center gap-3 text-sm">
               <input
                 type="checkbox"
                 checked={compactTaskCards}
+<<<<<<< HEAD
                 onChange={(e) => setCompactTaskCards(e.target.checked)}
+=======
+                onChange={(event) => setCompactTaskCards(event.target.checked)}
+>>>>>>> main
                 className="h-4 w-4 rounded border-line text-civic focus:ring-civic"
               />
               <span>Use compact task cards on dashboard and task list</span>
@@ -266,17 +376,30 @@ export function WorkerProfilePage() {
           </div>
 
           {profileFeedback && (
+<<<<<<< HEAD
             <Alert tone={profileFeedback.tone} role={profileFeedback.tone === "error" ? "alert" : "status"}>
+=======
+            <Alert
+              tone={profileFeedback.tone}
+              role={profileFeedback.tone === "error" ? "alert" : "status"}
+            >
+>>>>>>> main
               {profileFeedback.text}
             </Alert>
           )}
 
+<<<<<<< HEAD
           <button type="submit" className="btn btn-primary btn-sm">
             Save Profile Changes
           </button>
         </form>
 
         {/* Appearance, Password & Reset */}
+=======
+          <button type="submit" className="btn btn-primary btn-sm">Save Profile Changes</button>
+        </form>
+
+>>>>>>> main
         <div className="space-y-6 lg:col-span-5">
           <section className="card rounded-2xl p-6">
             <h2 className="text-lg font-bold text-ink">Display Theme</h2>
@@ -292,13 +415,18 @@ export function WorkerProfilePage() {
           <form onSubmit={handlePasswordSave} className="card space-y-3 rounded-2xl p-6">
             <h2 className="text-lg font-bold text-ink">Update Password</h2>
             <div>
+<<<<<<< HEAD
               <label htmlFor="prof-cur-pw" className="block text-xs font-semibold">
                 Current Password
               </label>
+=======
+              <label htmlFor="prof-cur-pw" className="block text-xs font-semibold">Current Password</label>
+>>>>>>> main
               <input
                 id="prof-cur-pw"
                 type="password"
                 value={currentPw}
+<<<<<<< HEAD
                 onChange={(e) => setCurrentPw(e.target.value)}
                 className="input mt-1 text-sm"
               />
@@ -307,10 +435,20 @@ export function WorkerProfilePage() {
               <label htmlFor="prof-new-pw" className="block text-xs font-semibold">
                 New Password (min 8 chars)
               </label>
+=======
+                onChange={(event) => setCurrentPw(event.target.value)}
+                className="input mt-1 text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="prof-new-pw" className="block text-xs font-semibold">New Password (min 8 chars)</label>
+>>>>>>> main
               <input
                 id="prof-new-pw"
                 type="password"
                 value={newPw}
+<<<<<<< HEAD
                 onChange={(e) => setNewPw(e.target.value)}
                 className="input mt-1 text-sm"
               />
@@ -319,12 +457,29 @@ export function WorkerProfilePage() {
               <label htmlFor="prof-confirm-pw" className="block text-xs font-semibold">
                 Confirm New Password
               </label>
+=======
+                onChange={(event) => setNewPw(event.target.value)}
+                className="input mt-1 text-sm"
+                minLength={8}
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="prof-confirm-pw" className="block text-xs font-semibold">Confirm New Password</label>
+>>>>>>> main
               <input
                 id="prof-confirm-pw"
                 type="password"
                 value={confirmPw}
+<<<<<<< HEAD
                 onChange={(e) => setConfirmPw(e.target.value)}
                 className="input mt-1 text-sm"
+=======
+                onChange={(event) => setConfirmPw(event.target.value)}
+                className="input mt-1 text-sm"
+                minLength={8}
+                required
+>>>>>>> main
               />
             </div>
             {pwFeedback && (
@@ -339,9 +494,13 @@ export function WorkerProfilePage() {
                 {pwFeedback.text}
               </div>
             )}
+<<<<<<< HEAD
             <button type="submit" className="btn btn-secondary btn-sm w-full">
               Change Password
             </button>
+=======
+            <button type="submit" className="btn btn-secondary btn-sm w-full">Change Password</button>
+>>>>>>> main
           </form>
         </div>
       </div>

@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 export type WorkerCategory = "electricity" | "water" | "telecom" | "infrastructure";
 
 export type WorkerAvailability = "on_duty" | "in_field" | "on_break" | "off_duty";
@@ -14,6 +15,21 @@ export type CompletionReportStatus =
   | "revision_requested";
 
 export type NotificationKind = "task_assigned" | "task_due" | "report_status" | "system";
+=======
+import { CATEGORIES } from "../../types";
+import type { CategoryId, WorkerTaskPriority, WorkerTaskStatus } from "../../types";
+
+export type WorkerCategory = CategoryId;
+export type WorkerAvailability = "on_duty" | "in_field" | "on_break" | "off_duty" | "on_leave";
+export type TaskStatus = WorkerTaskStatus | "on_hold";
+export type WorkerTaskState = TaskStatus;
+
+export interface WorkerPreferences {
+  emailAlerts: boolean;
+  urgentPushAlerts: boolean;
+  compactTaskCards: boolean;
+}
+>>>>>>> main
 
 export interface WorkerAccount {
   id: string;
@@ -30,6 +46,7 @@ export interface WorkerAccount {
   availability: WorkerAvailability;
   shiftHours: string;
   joinedAt: string;
+<<<<<<< HEAD
   preferences: {
     emailAlerts: boolean;
     urgentPushAlerts: boolean;
@@ -39,6 +56,9 @@ export interface WorkerAccount {
 
 export interface StoredWorkerAccount extends WorkerAccount {
   password: string;
+=======
+  preferences: WorkerPreferences;
+>>>>>>> main
 }
 
 export interface TaskChecklistItem {
@@ -47,6 +67,11 @@ export interface TaskChecklistItem {
   done: boolean;
 }
 
+<<<<<<< HEAD
+=======
+export type WorkerChecklistItem = TaskChecklistItem;
+
+>>>>>>> main
 export interface TaskProgressUpdate {
   id: string;
   timestamp: string;
@@ -63,15 +88,28 @@ export interface WorkerAssignedTask {
   title: string;
   description: string;
   category: WorkerCategory;
+<<<<<<< HEAD
   priority: TaskPriority;
+=======
+  priority: WorkerTaskPriority;
+>>>>>>> main
   status: TaskStatus;
   progressPercent: number;
   area: string;
   addressDetails: string;
+<<<<<<< HEAD
   coordinates?: { lat: number; lng: number };
   assignedBy: string;
   assignedAt: string;
   dueDate: string;
+=======
+  lat?: number;
+  lng?: number;
+  shift?: string;
+  assignedBy: string;
+  assignedAt: string;
+  dueDate?: string | null;
+>>>>>>> main
   updatedAt: string;
   completedAt?: string;
   safetyEquipment: string[];
@@ -82,6 +120,7 @@ export interface WorkerAssignedTask {
 export interface ReportAttachmentImage {
   id: string;
   name: string;
+<<<<<<< HEAD
   size: number;
   dataUrl: string;
   caption: string;
@@ -95,13 +134,31 @@ export interface ReportStatusEvent {
   actor: string;
   note: string;
 }
+=======
+  data?: string;
+  dataUrl?: string;
+  caption?: string;
+  type?: string;
+  size?: number;
+}
+
+export type WorkerReportStatus =
+  | "submitted"
+  | "under_review"
+  | "approved"
+  | "revision_requested";
+>>>>>>> main
 
 export interface WorkerCompletionReport {
   id: string;
   workerId: string;
   taskId: string;
   taskTitle: string;
+<<<<<<< HEAD
   reportRef: string;
+=======
+  reportRef?: string;
+>>>>>>> main
   category: WorkerCategory;
   area: string;
   summary: string;
@@ -111,11 +168,25 @@ export interface WorkerCompletionReport {
   completedAt: string;
   submittedAt: string;
   updatedAt: string;
+<<<<<<< HEAD
   status: CompletionReportStatus;
   reviewerName?: string;
   reviewerComment?: string;
   images: ReportAttachmentImage[];
   statusHistory: ReportStatusEvent[];
+=======
+  status: WorkerReportStatus;
+  reviewerName?: string;
+  reviewerComment?: string;
+  images: ReportAttachmentImage[];
+  statusHistory: {
+    id: string;
+    status: WorkerReportStatus;
+    timestamp: string;
+    actor: string;
+    note: string;
+  }[];
+>>>>>>> main
 }
 
 export interface WorkerNotificationItem {
@@ -123,13 +194,18 @@ export interface WorkerNotificationItem {
   workerId: string;
   title: string;
   message: string;
+<<<<<<< HEAD
   kind: NotificationKind;
+=======
+  kind: "task_assigned" | "task_due" | "report_status" | "system";
+>>>>>>> main
   isRead: boolean;
   createdAt: string;
   relatedTaskId?: string;
   relatedReportId?: string;
 }
 
+<<<<<<< HEAD
 export const WORKER_CATEGORY_META: Record<
   WorkerCategory,
   { label: string; department: string }
@@ -149,3 +225,35 @@ export const AVAILABILITY_META: Record<
   on_break: { label: "On Break", toneClass: "bg-signal-soft text-signal" },
   off_duty: { label: "Off Duty", toneClass: "bg-line text-muted" },
 };
+=======
+export interface WorkerCategoryMeta {
+  label: string;
+  department: string;
+}
+
+const DEPARTMENTS: Record<CategoryId, string> = {
+  electricity: "Electricity Services",
+  water: "Water Services",
+  telecom: "Telecommunications",
+  infrastructure: "Public Infrastructure",
+};
+
+export const WORKER_CATEGORY_META: Record<CategoryId, WorkerCategoryMeta> =
+  Object.fromEntries(
+    CATEGORIES.map((category) => [
+      category.id,
+      { label: category.label, department: DEPARTMENTS[category.id] },
+    ])
+  ) as Record<CategoryId, WorkerCategoryMeta>;
+
+export function isWorkerTaskOverdue(
+  dueDate: string | null | undefined,
+  status: TaskStatus
+): boolean {
+  return Boolean(dueDate && status !== "completed" && new Date(dueDate).getTime() < Date.now());
+}
+
+export function workerPriorityLabel(priority: WorkerTaskPriority): string {
+  return priority.charAt(0).toUpperCase() + priority.slice(1);
+}
+>>>>>>> main

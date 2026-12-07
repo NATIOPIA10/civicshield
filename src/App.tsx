@@ -14,6 +14,16 @@ import StaffReport from "./pages/StaffReport";
 import TrackReport from "./pages/TrackReport";
 import UsersPage from "./pages/UsersPage";
 import WorkerDashboard from "./pages/WorkerDashboard";
+<<<<<<< HEAD
+=======
+import { ProviderNotificationsPage } from "./provider/pages/ProviderNotificationsPage";
+import { ProviderAdminReportsPage } from "./provider/pages/ProviderAdminReportsPage";
+import { ProviderOverviewPage } from "./provider/pages/ProviderOverviewPage";
+import { ProviderProfilePage } from "./provider/pages/ProviderProfilePage";
+import { ProviderTasksPage } from "./provider/pages/ProviderTasksPage";
+import { ProviderWorkerReportDetailPage } from "./provider/pages/ProviderWorkerReportDetailPage";
+import { ProviderWorkerReportsPage } from "./provider/pages/ProviderWorkerReportsPage";
+>>>>>>> main
 import { WorkerDashboardPage } from "./worker/pages/WorkerDashboardPage";
 import { WorkerNotificationsPage } from "./worker/pages/WorkerNotificationsPage";
 import { WorkerProfilePage } from "./worker/pages/WorkerProfilePage";
@@ -49,6 +59,16 @@ export default function App() {
         <Route path="organizations" element={<OrganizationsPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="provider/workers" element={<ProviderWorkersPage />} />
+<<<<<<< HEAD
+=======
+        <Route path="provider/overview" element={<ProviderOverviewPage />} />
+        <Route path="provider/tasks" element={<ProviderTasksPage />} />
+        <Route path="provider/worker-reports" element={<ProviderWorkerReportsPage />} />
+        <Route path="provider/worker-reports/:id" element={<ProviderWorkerReportDetailPage />} />
+        <Route path="provider/admin-reports" element={<ProviderAdminReportsPage />} />
+        <Route path="provider/notifications" element={<ProviderNotificationsPage />} />
+        <Route path="provider/profile" element={<ProviderProfilePage />} />
+>>>>>>> main
         <Route path="worker" element={<WorkerPortalShell />}>
           <Route index element={<WorkerDashboard />} />
           <Route path="dashboard" element={<WorkerDashboardPage />} />

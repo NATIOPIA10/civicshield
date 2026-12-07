@@ -1,5 +1,5 @@
 import logging
-
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.exceptions import (
     APIException,
@@ -18,6 +18,8 @@ from .models import Report
 from .serializers import (
     PublicReportCreateSerializer,
     TrackRequestSerializer,
+    PublicReportCreateResponseSerializer,
+    PublicReportTrackResponseSerializer,
 )
 from .services import (
     create_report_with_tracking_code,
@@ -27,7 +29,12 @@ from .services import (
 
 logger = logging.getLogger(__name__)
 
-
+@extend_schema(
+    request=PublicReportCreateSerializer,
+    responses={201: PublicReportCreateResponseSerializer},
+    description="Submit a public citizen issue report.",
+    tags=["public"],
+)
 class PublicReportCreateView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -80,7 +87,12 @@ class PublicReportCreateView(APIView):
             status=status.HTTP_201_CREATED,
         )
 
-
+@extend_schema(
+    request=TrackRequestSerializer,
+    responses={200: PublicReportTrackResponseSerializer},
+    description="Track a submitted report using its report ID and tracking code.",
+    tags=["public"],
+)
 class PublicReportTrackView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []

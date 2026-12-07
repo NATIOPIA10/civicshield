@@ -122,16 +122,22 @@ export interface Organization {
   createdAt?: string;
 }
 
+export type WorkerDutyStatus = "on_duty" | "in_field" | "on_break" | "off_duty" | "on_leave";
+
 export interface StaffUser {
   id: string;
   name: string;
   username: string;
   email?: string;
   phone?: string;
+  emergencyContact?: string;
   position?: string;
   role: StaffRole;
   orgId?: string;
   organizationName?: string;
+  availability?: WorkerDutyStatus;
+  shift?: string;
+  kebele?: string;
   isActive?: boolean;
   mustChangePassword?: boolean;
   createdAt?: string;
@@ -174,6 +180,11 @@ export interface WorkerTask {
   title: string;
   description: string;
   reportRef?: string;
+  category?: CategoryId;
+  area?: string;
+  lat?: number;
+  lng?: number;
+  shift?: string;
   orgId: string;
   organizationName?: string;
   assignedToId: string;
@@ -185,9 +196,26 @@ export interface WorkerTask {
   dueDate?: string | null;
   completedAt?: string | null;
   completionNotes?: string;
+  progressPercent?: number;
+  progressNote?: string;
+  checklist?: string[];
   isOverdue: boolean;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface WorkerCompletionReport {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  reportRef?: string;
+  summary: string;
+  technicalAction: string;
+  materials: string;
+  images: { name: string; data?: string }[];
+  submittedAt: string;
+  reviewStatus: "pending" | "approved" | "returned";
+  statusHistory: { status: string; at: string; note?: string }[];
 }
 
 export interface WorkerNotification {
@@ -287,7 +315,11 @@ export interface StaffSession {
   username?: string;
   email?: string;
   phone?: string;
+  emergencyContact?: string;
   position?: string;
+  availability?: WorkerDutyStatus;
+  shift?: string;
+  kebele?: string;
   mustChangePassword?: boolean;
   rememberMe?: boolean;
 }

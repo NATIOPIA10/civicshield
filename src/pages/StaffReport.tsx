@@ -1,10 +1,31 @@
-import { useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getSession, getStaffReport, staffAction } from "../api/client";
+import {
+  createProviderTask,
+  getSession,
+  getStaffReport,
+  listProviderTasks,
+  listProviderWorkers,
+  staffAction,
+} from "../api/client";
 import PhotoUpload, { PhotoValue } from "../components/PhotoUpload";
 import SpotMap from "../components/SpotMap";
 import { directionsLink, mapLink } from "../mapLinks";
-import { CATEGORIES, CategoryId, Report, STATUS_LABEL, StaffAction, Status } from "../types";
+import {
+  listOrgWorkerCompletionReports,
+  type ProviderWorkerReport,
+} from "../provider/services/providerWorkflow";
+import {
+  CATEGORIES,
+  CategoryId,
+  Report,
+  STATUS_LABEL,
+  StaffAction,
+  Status,
+  WorkerTask,
+  WorkerTaskPriority,
+  WorkerWithStats,
+} from "../types";
 import { useOrganizations } from "../useOrganizations";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -52,7 +73,34 @@ export default function StaffReport() {
   const [categoryReason, setCategoryReason] = useState("");
   const [reorg, setReorg] = useState("");
 
+  // Provider worker dispatch & completion report integration
+  const [orgWorkers, setOrgWorkers] = useState<WorkerWithStats[]>([]);
+  const [linkedTasks, setLinkedTasks] = useState<WorkerTask[]>([]);
+  const [linkedWorkerReports, setLinkedWorkerReports] = useState<ProviderWorkerReport[]>([]);
+  const [selectedWorkerId, setSelectedWorkerId] = useState("");
+  const [assignPriority, setAssignPriority] = useState<WorkerTaskPriority>("medium");
+  const [assignDue, setAssignDue] = useState("");
+  const [assignNote, setAssignNote] = useState("");
+  const [assignStatusMsg, setAssignStatusMsg] = useState("");
+  const [importedEvidence, setImportedEvidence] = useState<{ name: string; dataUrl: string } | null>(
+    null
+  );
+
+  const loadProviderExtras = useCallback(async () => {
+    if (!session || session.role !== "provider") return;
+    const [wList, tList, wrList] = await Promise.all([
+      listProviderWorkers(session, { status: "active" }),
+      listProviderTasks(session),
+      listOrgWorkerCompletionReports(session),
+    ]);
+    setOrgWorkers(wList);
+    setSelectedWorkerId((prev) => prev || wList[0]?.id || "");
+    setLinkedTasks(tList.filter((item) => item.reportRef === id));
+    setLinkedWorkerReports(wrList.filter((item) => item.reportRef === id));
+  }, [id, session]);
+
   useEffect(() => { if (session) getStaffReport(session, id).then(setR); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void loadProviderExtras(); }, [loadProviderExtras]);
   useEffect(() => {
     if (r) {
       setHidePhoto(Boolean(r.hidePhoto));
@@ -72,9 +120,37 @@ export default function StaffReport() {
     setReason("");
     setNote("");
     setEvidence(null);
+    setImportedEvidence(null);
     setCategoryReason("");
     setR({ ...res });
   }, [session, id, t]);
+
+  const handleAssignToWorker = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!session || !r || !selectedWorkerId) return;
+    setAssignStatusMsg("");
+    const chosenWorker = orgWorkers.find((w) => w.id === selectedWorkerId);
+    const res = await createProviderTask(session, {
+      title: `Resolve ${r.id}: ${r.area}`,
+      description: assignNote.trim() || r.description,
+      reportRef: r.id,
+      area: r.area,
+      lat: r.lat,
+      lng: r.lng,
+      category: r.category,
+      shift: chosenWorker?.shift,
+      assignedToId: selectedWorkerId,
+      priority: assignPriority,
+      dueDate: assignDue ? new Date(assignDue).toISOString() : null,
+    });
+    if (typeof res === "string") {
+      setAssignStatusMsg(res);
+      return;
+    }
+    setAssignNote("");
+    setAssignStatusMsg(`Assigned task to ${res.assignedToName} (${r.area}).`);
+    await loadProviderExtras();
+  };
 
   if (!session) return <p>{t("Please")} <Link className="link" to="/staff">{t("sign in")}</Link> {t("first.")}</p>;
   if (session.role === "worker") {
@@ -214,18 +290,185 @@ export default function StaffReport() {
 
           {!admin && (r.status === "in_progress" || r.status === "returned") && (
             <div>
+              {linkedWorkerReports.length > 0 && (
+                <div className="mb-4 rounded-xl border border-line bg-paper p-3">
+                  <p className="text-xs font-semibold text-ink">
+                    Worker completion reports for {r.id} ({linkedWorkerReports.length})
+                  </p>
+                  <ul className="mt-2 space-y-2">
+                    {linkedWorkerReports.map((wr) => (
+                      <li key={wr.id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate">
+                          <Link
+                            to={`/staff/provider/worker-reports/${wr.id}`}
+                            className="link font-mono"
+                          >
+                            {wr.id}
+                          </Link>{" "}
+                          · {wr.workerName} ({wr.status.replace("_", " ")})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSummary(
+                              `${wr.summary}${wr.actionTaken ? ` Action: ${wr.actionTaken}.` : ""}`
+                            );
+                            if (wr.images[0]) {
+                              const imgSrc = wr.images[0].dataUrl ?? wr.images[0].data;
+                              if (imgSrc) {
+                                setImportedEvidence({
+                                  name: wr.images[0].name,
+                                  dataUrl: imgSrc,
+                                });
+                              }
+                            }
+                          }}
+                          className="btn btn-secondary btn-sm shrink-0"
+                        >
+                          Use evidence
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <label htmlFor="sum" className="text-sm font-medium">{t("Action taken")}</label>
               <textarea id="sum" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} className={box} />
               <div className="mt-4">
                 <PhotoUpload id="ev" label={t("Evidence photo")} hint={t("Show the finished repair. JPG, PNG or WebP, up to 5 MB.")} value={evidence} onChange={setEvidence} />
               </div>
+              {!evidence && importedEvidence && (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-civic/30 bg-civic-soft/40 p-2 text-xs">
+                  <span className="truncate">Using worker photo: {importedEvidence.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setImportedEvidence(null)}
+                    className="font-semibold text-alert underline"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
               <button
                 className={`${solid} mt-3`}
-                onClick={async () => run({ type: "submit_resolution", summary, evidenceName: evidence?.name, evidenceData: evidence ? (await evidence.data) ?? undefined : undefined })}
+                onClick={async () =>
+                  run({
+                    type: "submit_resolution",
+                    summary,
+                    evidenceName: evidence?.name ?? importedEvidence?.name,
+                    evidenceData: evidence
+                      ? (await evidence.data) ?? undefined
+                      : importedEvidence?.dataUrl,
+                  })
+                }
               >
                 {t("Submit resolution")}
               </button>
             </div>
+          )}
+
+          {!admin && ["assigned", "in_progress", "returned"].includes(r.status) && (
+            <fieldset className="border-t border-line pt-4">
+              <legend className="text-sm font-semibold">Assign to field worker</legend>
+              <p className="mt-1 text-xs text-muted">
+                Dispatch this report as a field task to a worker in your organization.
+              </p>
+
+              {linkedTasks.length > 0 && (
+                <ul className="mt-3 space-y-1.5">
+                  {linkedTasks.map((lt) => (
+                    <li
+                      key={lt.id}
+                      className="flex items-center justify-between rounded-lg border border-line bg-paper px-3 py-2 text-xs"
+                    >
+                      <span className="font-medium">{lt.assignedToName}</span>
+                      <span className="pill bg-info-soft text-info">{lt.status.replace("_", " ")}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {orgWorkers.length === 0 ? (
+                <p className="mt-3 text-xs text-muted">
+                  No active workers yet.{" "}
+                  <Link to="/staff/provider/workers" className="link">
+                    Add a worker
+                  </Link>
+                </p>
+              ) : (
+                <form onSubmit={handleAssignToWorker} className="mt-3 space-y-2.5">
+                  <div>
+                    <label htmlFor="sr-worker" className="block text-xs font-semibold">
+                      Field worker
+                    </label>
+                    <select
+                      id="sr-worker"
+                      value={selectedWorkerId}
+                      onChange={(e) => setSelectedWorkerId(e.target.value)}
+                      className={box}
+                    >
+                      {orgWorkers.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} · {(w.availability ?? "on_duty").replace("_", " ")}
+                          {w.kebele ? ` · ${w.kebele}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="sr-prio" className="block text-xs font-semibold">
+                        Priority
+                      </label>
+                      <select
+                        id="sr-prio"
+                        value={assignPriority}
+                        onChange={(e) => setAssignPriority(e.target.value as WorkerTaskPriority)}
+                        className={box}
+                      >
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                        <option value="urgent">Urgent</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="sr-due" className="block text-xs font-semibold">
+                        Due date
+                      </label>
+                      <input
+                        id="sr-due"
+                        type="date"
+                        value={assignDue}
+                        onChange={(e) => setAssignDue(e.target.value)}
+                        className={box}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="sr-note" className="block text-xs font-semibold">
+                      Worker instructions (optional)
+                    </label>
+                    <input
+                      id="sr-note"
+                      value={assignNote}
+                      onChange={(e) => setAssignNote(e.target.value)}
+                      placeholder="Specific repair instructions..."
+                      className={box}
+                    />
+                  </div>
+                  {assignStatusMsg && (
+                    <p role="status" className="text-xs font-medium text-civic">
+                      {assignStatusMsg}
+                    </p>
+                  )}
+                  <button type="submit" className={`${btn} w-full`}>
+                    Assign to worker
+                  </button>
+                </form>
+              )}
+            </fieldset>
           )}
 
           {admin && r.status === "resolution_submitted" && (

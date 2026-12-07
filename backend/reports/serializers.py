@@ -73,3 +73,28 @@ class TrackRequestSerializer(serializers.Serializer):
             "invalid": "Tracking code format must be XXXX-XXXX."
         },
     )
+class PublicReportCreateResponseSerializer(serializers.Serializer):
+    reportId = serializers.CharField()
+    trackingCode = serializers.CharField()
+
+
+class ReportTimelineItemSerializer(serializers.Serializer):
+    label = serializers.CharField()
+    at = serializers.DateTimeField()
+
+
+class PublicReportTrackResponseSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    category = serializers.CharField()
+    description = serializers.CharField()
+    area = serializers.CharField()
+    submittedAt = serializers.DateTimeField()
+    statusLabel = serializers.CharField()
+    isResolved = serializers.BooleanField()
+    timeline = ReportTimelineItemSerializer(many=True)
+    resolution = serializers.CharField(
+        allow_null=True,
+        required=False,
+    )
+    categoryChanged = serializers.BooleanField()
+    feedbackGiven = serializers.BooleanField()

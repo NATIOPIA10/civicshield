@@ -294,6 +294,30 @@ SPECTACULAR_SETTINGS = {
 
     "SERVE_INCLUDE_SCHEMA": False,
 
+        "ENUM_NAME_OVERRIDES": {
+        "PasswordResetRequestStatusEnum": [
+            ("pending", "Pending"),
+            ("resolved", "Resolved"),
+            ("dismissed", "Dismissed"),
+        ],
+        "ReportStatusEnum": [
+            ("submitted", "Submitted"),
+            ("under_review", "Under Review"),
+            ("incomplete", "Incomplete"),
+            ("duplicate", "Duplicate"),
+            ("assigned", "Assigned"),
+            ("in_progress", "In Progress"),
+            ("resolution_submitted", "Resolution Submitted"),
+            ("returned", "Returned"),
+            ("closed", "Closed"),
+        ],
+        "WorkerTaskStatusEnum": [
+            ("pending", "Pending"),
+            ("in_progress", "In progress"),
+            ("completed", "Completed"),
+        ],
+    },
+
 }
 
 

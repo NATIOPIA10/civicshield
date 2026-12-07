@@ -75,14 +75,24 @@ function loadExtrasMap(): Record<string, WorkerProfileExtras> {
 
 export function WorkerAuthProvider({ children }: { children: ReactNode }) {
   const [session, setSessionState] = useState<StaffSession | null>(() => {
+<<<<<<< HEAD
     const s = getSession();
     return s?.role === "worker" ? s : null;
+=======
+    const current = getSession();
+    return current?.role === "worker" ? current : null;
+>>>>>>> main
   });
   const [extrasMap, setExtrasMap] = useState<Record<string, WorkerProfileExtras>>(loadExtrasMap);
 
   const refreshSession = useCallback(() => {
+<<<<<<< HEAD
     const s = getSession();
     setSessionState(s?.role === "worker" ? s : null);
+=======
+    const current = getSession();
+    setSessionState(current?.role === "worker" ? current : null);
+>>>>>>> main
   }, []);
 
   useEffect(() => {
@@ -90,7 +100,10 @@ export function WorkerAuthProvider({ children }: { children: ReactNode }) {
   }, [refreshSession]);
 
   const workerId = session?.id ?? session?.username ?? "";
+<<<<<<< HEAD
 
+=======
+>>>>>>> main
   const worker = useMemo<WorkerAccount | null>(() => {
     if (!session || session.role !== "worker") return null;
     const category = inferCategory(session.orgId, session.organizationName);
@@ -108,9 +121,15 @@ export function WorkerAuthProvider({ children }: { children: ReactNode }) {
       department: session.organizationName || WORKER_CATEGORY_META[category].department,
       category,
       position: session.position || "Field Worker",
+<<<<<<< HEAD
       assignedZone: extras.assignedZone,
       availability: extras.availability,
       shiftHours: extras.shiftHours,
+=======
+      assignedZone: session.kebele || extras.assignedZone,
+      availability: session.availability ?? extras.availability,
+      shiftHours: session.shift || extras.shiftHours,
+>>>>>>> main
       joinedAt: new Date().toISOString(),
       preferences: extras.preferences,
     };
@@ -127,6 +146,7 @@ export function WorkerAuthProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: "No active worker session." };
       }
 
+<<<<<<< HEAD
       if (patch.phone !== undefined || patch.email !== undefined) {
         const res = await updateWorkerProfile(session, {
           phone: patch.phone,
@@ -134,6 +154,22 @@ export function WorkerAuthProvider({ children }: { children: ReactNode }) {
         });
         if (typeof res === "string") {
           return { ok: false, error: res };
+=======
+      if (
+        patch.phone !== undefined ||
+        patch.email !== undefined ||
+        patch.emergencyContact !== undefined ||
+        patch.availability !== undefined
+      ) {
+        const result = await updateWorkerProfile(session, {
+          phone: patch.phone,
+          email: patch.email,
+          emergencyContact: patch.emergencyContact,
+          availability: patch.availability,
+        });
+        if (typeof result === "string") {
+          return { ok: false, error: result };
+>>>>>>> main
         }
         refreshSession();
       }
@@ -160,9 +196,16 @@ export function WorkerAuthProvider({ children }: { children: ReactNode }) {
       };
 
       const nextMap = { ...extrasMap, [workerId]: nextExtras };
+<<<<<<< HEAD
       setExtrasMap(nextMap);
       writeStorage(WORKER_STORAGE_KEYS.PROFILE_EXTRAS, nextMap);
 
+=======
+      if (!writeStorage(WORKER_STORAGE_KEYS.PROFILE_EXTRAS, nextMap)) {
+        return { ok: false, error: "Could not save worker profile preferences to browser storage." };
+      }
+      setExtrasMap(nextMap);
+>>>>>>> main
       return { ok: true };
     },
     [extrasMap, refreshSession, session, workerId]
@@ -173,9 +216,15 @@ export function WorkerAuthProvider({ children }: { children: ReactNode }) {
       if (!session || session.role !== "worker") {
         return { ok: false, error: "No active worker session." };
       }
+<<<<<<< HEAD
       const res = await changeOwnPassword(session, currentPassword, newPassword);
       if (!res.ok) {
         return { ok: false, error: res.error };
+=======
+      const result = await changeOwnPassword(session, currentPassword, newPassword);
+      if (!result.ok) {
+        return { ok: false, error: result.error };
+>>>>>>> main
       }
       refreshSession();
       return { ok: true };
@@ -200,9 +249,17 @@ export function WorkerAuthProvider({ children }: { children: ReactNode }) {
 }
 
 export function useWorkerAuth(): WorkerAuthContextValue {
+<<<<<<< HEAD
   const ctx = useContext(WorkerAuthContext);
   if (!ctx) {
     throw new Error("useWorkerAuth must be used inside WorkerAuthProvider.");
   }
   return ctx;
+=======
+  const context = useContext(WorkerAuthContext);
+  if (!context) {
+    throw new Error("useWorkerAuth must be used inside WorkerAuthProvider.");
+  }
+  return context;
+>>>>>>> main
 }

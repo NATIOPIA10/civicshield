@@ -16,13 +16,18 @@ import StatCard from "../components/StatCard";
 import { Alert, ConfirmDialog, PageHeader, ToastList, ToastMessage } from "../components/ui";
 import type {
   PasswordResetRequestItem,
+<<<<<<< HEAD
   WorkerPerformanceResult,
+=======
+  WorkerDutyStatus,
+>>>>>>> main
   WorkerTask,
   WorkerTaskPriority,
   WorkerWithStats,
 } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useTranslation } from "react-i18next";
+import { AvailabilityBadge } from "../worker/components/StatusBadge";
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -64,7 +69,15 @@ export default function ProviderWorkersPage() {
 
   // Edit worker modal
   const [editingWorker, setEditingWorker] = useState<WorkerWithStats | null>(null);
-  const [editForm, setEditForm] = useState({ name: "", phone: "", email: "", position: "" });
+  const [editForm, setEditForm] = useState({
+    name: "",
+    phone: "",
+    email: "",
+    position: "",
+    availability: "on_duty" as WorkerDutyStatus,
+    shift: "",
+    kebele: "",
+  });
   const [editError, setEditError] = useState("");
   const [editBusy, setEditBusy] = useState(false);
 
@@ -159,6 +172,9 @@ export default function ProviderWorkersPage() {
       phone: w.phone ?? "",
       email: w.email ?? "",
       position: w.position ?? "",
+      availability: w.availability ?? "on_duty",
+      shift: w.shift ?? "Day (08:00 – 17:00)",
+      kebele: w.kebele ?? "",
     });
     setEditError("");
   };
@@ -462,7 +478,7 @@ export default function ProviderWorkersPage() {
                 <tr>
                   <th className="px-4 py-3 font-semibold">{t("Worker")}</th>
                   <th className="px-4 py-3 font-semibold">{t("Position")}</th>
-                  <th className="px-4 py-3 font-semibold">{t("Contact")}</th>
+                  <th className="px-4 py-3 font-semibold">Duty &amp; shift</th>
                   <th className="px-4 py-3 font-semibold">{t("Work summary")}</th>
                   <th className="px-4 py-3 font-semibold">{t("Status")}</th>
                   <th className="px-4 py-3 font-semibold">{t("Actions")}</th>
@@ -495,10 +511,10 @@ export default function ProviderWorkersPage() {
                         <p className="font-mono text-xs text-muted">{w.username}</p>
                       </td>
                       <td className="px-4 py-3">{w.position || "—"}</td>
-                      <td className="px-4 py-3 text-xs text-muted">
-                        {w.phone && <p>{w.phone}</p>}
-                        {w.email && <p>{w.email}</p>}
-                        {!w.phone && !w.email && "—"}
+                      <td className="px-4 py-3 text-xs">
+                        <AvailabilityBadge availability={w.availability ?? "on_duty"} />
+                        <p className="mt-1 text-muted">{w.shift || "Day (08:00 – 17:00)"}</p>
+                        {w.kebele && <p className="font-medium text-ink">{w.kebele}</p>}
                       </td>
                       <td className="px-4 py-3 text-xs">
                         <span className="block font-medium">
@@ -842,6 +858,18 @@ export default function ProviderWorkersPage() {
             <input id="ew-phone" value={editForm.phone} onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))} className="input mt-1" />
             <label htmlFor="ew-email" className="mt-3 block text-sm font-semibold">{t("Email address")}</label>
             <input id="ew-email" type="email" value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} className="input mt-1" />
+            <label htmlFor="ew-duty" className="mt-3 block text-sm font-semibold">Duty status</label>
+            <select id="ew-duty" value={editForm.availability} onChange={(e) => setEditForm((f) => ({ ...f, availability: e.target.value as WorkerDutyStatus }))} className="input mt-1">
+              <option value="on_duty">On Duty</option>
+              <option value="in_field">In Field</option>
+              <option value="on_break">On Break</option>
+              <option value="off_duty">Off Duty</option>
+              <option value="on_leave">On Leave</option>
+            </select>
+            <label htmlFor="ew-shift" className="mt-3 block text-sm font-semibold">Shift</label>
+            <input id="ew-shift" value={editForm.shift} onChange={(e) => setEditForm((f) => ({ ...f, shift: e.target.value }))} placeholder="e.g., Day (08:00 – 17:00)" className="input mt-1" />
+            <label htmlFor="ew-kebele" className="mt-3 block text-sm font-semibold">Place / Kebele</label>
+            <input id="ew-kebele" value={editForm.kebele} onChange={(e) => setEditForm((f) => ({ ...f, kebele: e.target.value }))} placeholder="e.g., Kebele 02 · Central Market" className="input mt-1" />
             {editError && <div className="mt-3"><Alert tone="error" role="alert">{editError}</Alert></div>}
             <div className="mt-5 flex justify-end gap-3">
               <button type="button" onClick={() => setEditingWorker(null)} className="btn btn-ghost btn-sm">{t("Cancel")}</button>

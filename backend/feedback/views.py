@@ -1,4 +1,5 @@
 from django.db import IntegrityError, transaction
+from drf_spectacular.utils import extend_schema, OpenApiResponse
 from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import AllowAny
@@ -16,6 +17,18 @@ class PublicFeedbackCreateView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        request=FeedbackCreateSerializer,
+        responses={
+            204: OpenApiResponse(description="Feedback submitted successfully."),
+            400: OpenApiResponse(description="Invalid feedback data."),
+            404: OpenApiResponse(description="Report not found or tracking code is invalid."),
+            409: OpenApiResponse(description="Feedback cannot be submitted or was already submitted."),
+        },
+        description="Submit feedback for a resolved report using its report ID and tracking code. Feedback can only be submitted once.",
+        tags=["public - feedback"],
+        operation_id="public_feedback_create",
+    )
     def post(self, request):
         serializer = FeedbackCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

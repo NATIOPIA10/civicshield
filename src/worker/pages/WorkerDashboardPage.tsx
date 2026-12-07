@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { Link } from "react-router-dom";
 import { Icon } from "../../components/icons";
 import StatCard from "../../components/StatCard";
@@ -256,4 +257,10 @@ export function WorkerDashboardPage() {
       </div>
     </div>
   );
+=======
+import WorkerDashboard from "../../pages/WorkerDashboard";
+
+export function WorkerDashboardPage() {
+  return <WorkerDashboard />;
+>>>>>>> main
 }
