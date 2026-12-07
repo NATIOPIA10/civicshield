@@ -12,9 +12,11 @@ import {
 import { Icon } from "../components/icons";
 import StatCard from "../components/StatCard";
 import { Alert, PageHeader, ToastList, ToastMessage } from "../components/ui";
-import type { WorkerDashboardData, WorkerTask, WorkerTaskStatus } from "../types";
+import { directionsLink, mapLink } from "../mapLinks";
+import type { WorkerDashboardData, WorkerDutyStatus, WorkerTask, WorkerTaskStatus } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useTranslation } from "react-i18next";
+import { AvailabilityBadge } from "../worker/components/StatusBadge";
 
 type TaskFilter = "all" | "pending" | "in_progress" | "completed" | "overdue";
 
@@ -147,9 +149,24 @@ export default function WorkerDashboard() {
     await refresh();
   };
 
+  const handleDutyChange = async (nextDuty: WorkerDutyStatus) => {
+    const res = await updateWorkerProfile(session, { availability: nextDuty });
+    if (typeof res === "string") {
+      pushToast("error", t(res));
+      return;
+    }
+    setLocalSession(getSession());
+    pushToast("success", `Duty status updated to ${nextDuty.replace("_", " ")}.`);
+    await refresh();
+  };
+
   if (loading || !data) {
     return <p className="text-muted">{t("Loading...")}</p>;
   }
+
+  const currentDuty: WorkerDutyStatus = data.profile.availability ?? session.availability ?? "on_duty";
+  const currentShift = data.profile.shift || session.shift || "Day (08:00 – 17:00)";
+  const currentKebele = data.profile.kebele || session.kebele || "Unassigned";
 
   const tasks = data.tasks.filter((task) => {
     if (filter === "pending" && task.status !== "pending") return false;
@@ -173,6 +190,19 @@ export default function WorkerDashboard() {
           position: data.profile.position || t("Field worker"),
           organization: data.profile.organizationName || session.organizationName || "",
         })}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link to="/staff/worker/tasks" className="btn btn-secondary btn-sm">
+              {t("Assigned tasks")}
+            </Link>
+            <Link to="/staff/worker/submit-report" className="btn btn-primary btn-sm">
+              {t("Submit report")}
+            </Link>
+            <Link to="/staff/worker/reports" className="btn btn-ghost btn-sm">
+              {t("Report history")}
+            </Link>
+          </div>
+        }
       />
 
       {session.mustChangePassword && (
@@ -182,6 +212,45 @@ export default function WorkerDashboard() {
           </Alert>
         </div>
       )}
+
+      {/* Mobile-friendly Shift, Kebele & Duty Status Bar */}
+      <section className="card mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <AvailabilityBadge availability={currentDuty} />
+          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+            <Icon name="clock" className="h-4 w-4 text-civic" />
+            {currentShift}
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+            <Icon name="pin" className="h-4 w-4 text-civic" />
+            {currentKebele}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Duty status">
+          {(
+            [
+              ["on_duty", "On Duty"],
+              ["in_field", "In Field"],
+              ["on_break", "On Break"],
+              ["off_duty", "Off Duty"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => void handleDutyChange(key)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                currentDuty === key
+                  ? "bg-civic text-white"
+                  : "border border-line bg-paper text-ink hover:bg-civic-soft"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
 
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
@@ -287,16 +356,45 @@ export default function WorkerDashboard() {
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-xs text-muted">
-                      <div className="flex flex-wrap gap-4">
+                      <div className="flex flex-wrap items-center gap-4">
+                        {task.area && (
+                          <span className="inline-flex items-center gap-1 font-medium text-ink">
+                            <Icon name="pin" className="h-3.5 w-3.5 text-civic" />
+                            {task.area}
+                          </span>
+                        )}
                         {task.reportRef && <span>{t("Report")}: {task.reportRef}</span>}
                         <span>{t("Priority")}: {task.priority}</span>
                         {task.dueDate && <span>{t("Due")}: {new Date(task.dueDate).toLocaleDateString()}</span>}
                         {task.completedAt && (
                           <span>{t("Completed")}: {new Date(task.completedAt).toLocaleDateString()}</span>
                         )}
+                        {task.lat !== undefined && task.lng !== undefined && (
+                          <>
+                            <a
+                              href={mapLink(task.lat, task.lng)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="link font-semibold"
+                            >
+                              Open map
+                            </a>
+                            <a
+                              href={directionsLink(task.lat, task.lng)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="link font-semibold"
+                            >
+                              Directions
+                            </a>
+                          </>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap gap-2">
+                        <Link to={`/staff/worker/tasks/${task.id}`} className="btn btn-ghost btn-sm">
+                          {t("View details")}
+                        </Link>
                         {task.status === "pending" && (
                           <button
                             type="button"
@@ -308,17 +406,25 @@ export default function WorkerDashboard() {
                           </button>
                         )}
                         {(task.status === "pending" || task.status === "in_progress") && (
-                          <button
-                            type="button"
-                            disabled={taskBusyId === task.id}
-                            onClick={() => {
-                              setCompletingTask(task);
-                              setCompletionNotes(task.completionNotes ?? "");
-                            }}
-                            className="btn btn-primary btn-sm"
-                          >
-                            {t("Mark completed")}
-                          </button>
+                          <>
+                            <Link
+                              to={`/staff/worker/submit-report/${task.id}`}
+                              className="btn btn-secondary btn-sm"
+                            >
+                              {t("Submit report")}
+                            </Link>
+                            <button
+                              type="button"
+                              disabled={taskBusyId === task.id}
+                              onClick={() => {
+                                setCompletingTask(task);
+                                setCompletionNotes(task.completionNotes ?? "");
+                              }}
+                              className="btn btn-primary btn-sm"
+                            >
+                              {t("Mark completed")}
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

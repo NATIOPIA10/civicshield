@@ -25,7 +25,9 @@ import type {
   StaffSession,
   StaffUser,
   Status,
+  WorkerCompletionReport,
   WorkerDashboardData,
+  WorkerDutyStatus,
   WorkerNotification,
   WorkerTask,
   WorkerTaskPriority,
@@ -43,6 +45,7 @@ const KEY = "civicshield.mock.reports.v1";
 const ORG_KEY = "civicshield.mock.orgs.v1";
 const USER_KEY = "civicshield.mock.users.v1";
 const TASK_KEY = "civicshield.mock.tasks.v1";
+const WORKER_REPORT_KEY = "civicshield.mock.worker-reports.v1";
 const NOTIF_KEY = "civicshield.mock.notifications.v1";
 const RESET_KEY = "civicshield.mock.resets.v1";
 const AUDIT_KEY = "civicshield.mock.audit.v1";
@@ -593,6 +596,9 @@ function loadUsers(): StoredUser[] {
           position: u.position ?? "",
           role: u.role,
           orgId: u.orgId,
+          availability: u.availability ?? (u.role === "worker" ? "on_duty" : undefined),
+          shift: u.shift ?? (u.role === "worker" ? "Day (08:00 – 17:00)" : undefined),
+          kebele: u.kebele ?? "",
           isActive: u.isActive ?? true,
           mustChangePassword: u.mustChangePassword ?? false,
           createdAt: u.createdAt ?? new Date().toISOString(),
@@ -681,6 +687,24 @@ function loadNotifications(): (WorkerNotification & { recipientId: string })[] {
 function saveNotifications(list: (WorkerNotification & { recipientId: string })[]) {
   try {
     localStorage.setItem(NOTIF_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadWorkerReports(): (WorkerCompletionReport & { workerId: string })[] {
+  try {
+    const raw = localStorage.getItem(WORKER_REPORT_KEY);
+    if (raw) return JSON.parse(raw) as (WorkerCompletionReport & { workerId: string })[];
+  } catch {
+    /* empty */
+  }
+  return [];
+}
+
+function saveWorkerReports(reports: (WorkerCompletionReport & { workerId: string })[]) {
+  try {
+    localStorage.setItem(WORKER_REPORT_KEY, JSON.stringify(reports));
   } catch {
     /* ignore */
   }
@@ -850,7 +874,11 @@ export async function staffLoginDetailed(
     username: u.username,
     email: u.email,
     phone: u.phone,
+    emergencyContact: u.emergencyContact,
     position: u.position,
+    availability: u.availability,
+    shift: u.shift,
+    kebele: u.kebele,
     mustChangePassword: u.mustChangePassword,
     rememberMe,
   };
@@ -1433,7 +1461,16 @@ export async function getProviderWorkerDetail(
 export async function updateProviderWorker(
   session: StaffSession,
   workerId: string,
-  patch: { name?: string; email?: string; phone?: string; position?: string; isActive?: boolean }
+  patch: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    position?: string;
+    isActive?: boolean;
+    availability?: WorkerDutyStatus;
+    shift?: string;
+    kebele?: string;
+  }
 ): Promise<WorkerWithStats | string> {
   if (session.role !== "provider" || !session.orgId) return "Your role cannot do this.";
   if (API_BASE) {
@@ -1469,6 +1506,9 @@ export async function updateProviderWorker(
   }
   if (patch.phone !== undefined) worker.phone = patch.phone.trim();
   if (patch.isActive !== undefined) worker.isActive = patch.isActive;
+  if (patch.availability !== undefined) worker.availability = patch.availability;
+  if (patch.shift !== undefined) worker.shift = patch.shift.trim();
+  if (patch.kebele !== undefined) worker.kebele = patch.kebele.trim();
   saveUsers(users);
 
   const action =
@@ -1549,6 +1589,11 @@ export async function createProviderTask(
     title: string;
     description?: string;
     reportRef?: string;
+    area?: string;
+    lat?: number;
+    lng?: number;
+    category?: CategoryId;
+    shift?: string;
     assignedToId: string;
     priority?: WorkerTaskPriority;
     dueDate?: string | null;
@@ -1572,13 +1617,20 @@ export async function createProviderTask(
   if (!worker) return "Worker not found in your organization.";
   if (worker.isActive === false) return "Cannot assign a task to an inactive worker.";
 
+  const cleanRef = input.reportRef?.trim() ?? "";
+  const linkedReport = cleanRef ? load().find((r) => r.id === cleanRef) : undefined;
   const orgName = loadOrgs().find((o) => o.id === session.orgId)?.name ?? session.orgId;
   const now = new Date().toISOString();
   const task: WorkerTask = {
     id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     title: input.title.trim(),
-    description: input.description?.trim() ?? "",
-    reportRef: input.reportRef?.trim() ?? "",
+    description: input.description?.trim() ?? linkedReport?.description ?? "",
+    reportRef: cleanRef,
+    category: input.category ?? linkedReport?.category,
+    area: input.area?.trim() || linkedReport?.area || worker.kebele || orgName,
+    lat: input.lat ?? linkedReport?.lat,
+    lng: input.lng ?? linkedReport?.lng,
+    shift: input.shift?.trim() || worker.shift || "",
     orgId: session.orgId,
     organizationName: orgName,
     assignedToId: worker.id,
@@ -1659,6 +1711,59 @@ export async function getWorkerDashboard(session: StaffSession): Promise<WorkerD
   };
 }
 
+export async function listWorkerTasks(session: StaffSession): Promise<WorkerTask[]> {
+  if (session.role !== "worker") return [];
+  if (API_BASE) {
+    const res = await apiRequest<WorkerTask[]>("/worker/tasks");
+    return res.ok ? res.data : [];
+  }
+  const dashboard = await getWorkerDashboard(session);
+  return dashboard?.tasks ?? [];
+}
+
+export async function getWorkerTask(session: StaffSession, taskId: string): Promise<WorkerTask | null> {
+  const tasks = await listWorkerTasks(session);
+  return tasks.find((task) => task.id === taskId) ?? null;
+}
+
+export async function updateWorkerTaskProgress(
+  session: StaffSession,
+  taskId: string,
+  update: {
+    status: WorkerTaskStatus;
+    progressPercent: number;
+    progressNote: string;
+    checklist: string[];
+  }
+): Promise<WorkerTask | string> {
+  if (session.role !== "worker") return "Your role cannot do this.";
+  if (API_BASE) {
+    const res = await apiRequest<WorkerTask>(`/worker/tasks/${encodeURIComponent(taskId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(update),
+    });
+    if (!res.ok) return res.error.message || "Could not update task progress.";
+    return res.data;
+  }
+
+  await wait(120);
+  const tasks = loadTasks();
+  const task = tasks.find((item) => item.id === taskId && item.assignedToId === session.id);
+  if (!task) return "Task not found.";
+  if (task.status === "completed" && update.status !== "completed") {
+    return "Completed tasks cannot be reopened.";
+  }
+  task.status = update.status;
+  task.progressPercent = Math.min(100, Math.max(0, update.progressPercent));
+  task.progressNote = update.progressNote.trim();
+  task.checklist = [...update.checklist];
+  if (update.status === "completed" && !task.completedAt) task.completedAt = new Date().toISOString();
+  task.updatedAt = new Date().toISOString();
+  saveTasks(tasks);
+  recordMockAudit(session, "worker_task_progress_updated", "task", task.id);
+  return computeTaskOverdue(task);
+}
+
 export async function updateWorkerTaskStatus(
   session: StaffSession,
   taskId: string,
@@ -1692,6 +1797,83 @@ export async function updateWorkerTaskStatus(
   return computeTaskOverdue(task);
 }
 
+export async function listWorkerReports(session: StaffSession): Promise<WorkerCompletionReport[]> {
+  if (session.role !== "worker") return [];
+  if (API_BASE) {
+    const res = await apiRequest<WorkerCompletionReport[]>("/worker/reports");
+    return res.ok ? res.data : [];
+  }
+  await wait(80);
+  return loadWorkerReports()
+    .filter((report) => report.workerId === session.id)
+    .map(({ workerId: _workerId, ...report }) => report);
+}
+
+export async function getWorkerReport(
+  session: StaffSession,
+  reportId: string
+): Promise<WorkerCompletionReport | null> {
+  if (session.role !== "worker") return null;
+  if (API_BASE) {
+    const res = await apiRequest<WorkerCompletionReport>(`/worker/reports/${encodeURIComponent(reportId)}`);
+    return res.ok ? res.data : null;
+  }
+  const report = loadWorkerReports().find(
+    (item) => item.id === reportId && item.workerId === session.id
+  );
+  if (!report) return null;
+  const { workerId: _workerId, ...result } = report;
+  return result;
+}
+
+export async function submitWorkerReport(
+  session: StaffSession,
+  input: {
+    taskId: string;
+    summary: string;
+    technicalAction: string;
+    materials: string;
+    images: { name: string; data?: string }[];
+  }
+): Promise<WorkerCompletionReport | string> {
+  if (session.role !== "worker") return "Your role cannot do this.";
+  if (API_BASE) {
+    const res = await apiRequest<WorkerCompletionReport>("/worker/reports", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) return res.error.message || "Could not submit the completion report.";
+    return res.data;
+  }
+
+  await wait(120);
+  const task = loadTasks().find(
+    (item) => item.id === input.taskId && item.assignedToId === session.id
+  );
+  if (!task) return "Task not found.";
+  if (!input.summary.trim()) return "Enter a work completion summary.";
+
+  const submittedAt = new Date().toISOString();
+  const report: WorkerCompletionReport = {
+    id: `wr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    taskId: task.id,
+    taskTitle: task.title,
+    reportRef: task.reportRef,
+    summary: input.summary.trim(),
+    technicalAction: input.technicalAction.trim(),
+    materials: input.materials.trim(),
+    images: input.images,
+    submittedAt,
+    reviewStatus: "pending",
+    statusHistory: [{ status: "Submitted for review", at: submittedAt }],
+  };
+  saveWorkerReports([{ ...report, workerId: session.id ?? "" }, ...loadWorkerReports()]);
+  recordMockAudit(session, "worker_report_submitted", "worker_report", report.id, {
+    taskId: task.id,
+  });
+  return report;
+}
+
 export async function markWorkerNotificationRead(session: StaffSession, notificationId: string): Promise<boolean> {
   if (session.role !== "worker") return false;
   if (API_BASE) {
@@ -1722,7 +1904,7 @@ export async function markAllWorkerNotificationsRead(session: StaffSession): Pro
 
 export async function updateWorkerProfile(
   session: StaffSession,
-  patch: { phone?: string; email?: string }
+  patch: { phone?: string; email?: string; emergencyContact?: string; availability?: WorkerDutyStatus }
 ): Promise<StaffUser | string> {
   if (session.role !== "worker") return "Your role cannot do this.";
   if (API_BASE) {
@@ -1731,7 +1913,13 @@ export async function updateWorkerProfile(
       body: JSON.stringify(patch),
     });
     if (!res.ok) return res.error.fields?.email || res.error.message || "Could not update profile.";
-    const updatedSession = { ...session, phone: res.data.phone, email: res.data.email };
+    const updatedSession = {
+      ...session,
+      phone: res.data.phone,
+      email: res.data.email,
+      emergencyContact: res.data.emergencyContact,
+      availability: res.data.availability,
+    };
     setSession(updatedSession);
     return res.data;
   }
@@ -1748,9 +1936,53 @@ export async function updateWorkerProfile(
     me.email = cleanEmail;
   }
   if (patch.phone !== undefined) me.phone = patch.phone.trim();
+  if (patch.emergencyContact !== undefined) me.emergencyContact = patch.emergencyContact.trim();
+  if (patch.availability !== undefined) me.availability = patch.availability;
   saveUsers(users);
-  setSession({ ...session, phone: me.phone, email: me.email });
+  setSession({
+    ...session,
+    phone: me.phone,
+    email: me.email,
+    emergencyContact: me.emergencyContact,
+    availability: me.availability,
+  });
   recordMockAudit(session, "worker_profile_updated", "user", me.id);
+  return publicUser(me);
+}
+
+export async function updateProviderProfile(
+  session: StaffSession,
+  patch: { name?: string; phone?: string; email?: string; emergencyContact?: string }
+): Promise<StaffUser | string> {
+  if (session.role !== "provider") return "Your role cannot do this.";
+  await wait(120);
+  const users = loadUsers();
+  const me = users.find(
+    (u) => (u.id === session.id || u.username === session.username) && u.role === "provider"
+  );
+  if (!me) return "Provider account not found.";
+  if (patch.name !== undefined) {
+    if (!patch.name.trim()) return "Enter your display name.";
+    me.name = patch.name.trim();
+  }
+  if (patch.email !== undefined) {
+    const cleanEmail = patch.email.trim().toLowerCase();
+    if (cleanEmail && users.some((u) => u.id !== me.id && u.email?.toLowerCase() === cleanEmail)) {
+      return "This email address is already in use.";
+    }
+    me.email = cleanEmail;
+  }
+  if (patch.phone !== undefined) me.phone = patch.phone.trim();
+  if (patch.emergencyContact !== undefined) me.emergencyContact = patch.emergencyContact.trim();
+  saveUsers(users);
+  setSession({
+    ...session,
+    name: me.name,
+    phone: me.phone,
+    email: me.email,
+    emergencyContact: me.emergencyContact,
+  });
+  recordMockAudit(session, "provider_profile_updated", "user", me.id);
   return publicUser(me);
 }
 

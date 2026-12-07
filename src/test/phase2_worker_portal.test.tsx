@@ -1,0 +1,205 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import { createProviderTask, createProviderWorker, staffLoginDetailed } from "../api/client";
+
+vi.mock("../components/ReportMap", () => ({ default: () => <div>Map placeholder</div> }));
+vi.mock("../components/SpotMap", () => ({ default: () => <div>Spot map placeholder</div> }));
+
+const renderApp = (initialPath = "/staff") =>
+  render(
+    <MemoryRouter initialEntries={[initialPath]}>
+      <App />
+    </MemoryRouter>
+  );
+
+async function signInAtStaff(
+  user: ReturnType<typeof userEvent.setup>,
+  identifier: string,
+  password: string
+) {
+  await user.type(await screen.findByLabelText(/^Username/), identifier);
+  await user.type(screen.getByLabelText("Password"), password);
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+}
+
+async function seedMammeWithTasks() {
+  const waterProvider = (await staffLoginDetailed("provider_water", "provider12345")).session!;
+  const electricProvider = (await staffLoginDetailed("provider_electric", "provider12345")).session!;
+
+  const mamme = await createProviderWorker(waterProvider, {
+    name: "Mamme Bekele",
+    username: "mamme",
+    password: "worker12345",
+    position: "Field Technician",
+    phone: "+251911223344",
+    email: "mamme@civicshield.local",
+  });
+  if (!("id" in mamme)) throw new Error("Failed to create worker mamme");
+
+  const otherWorker = await createProviderWorker(electricProvider, {
+    name: "Other Tech",
+    username: "other_tech",
+    password: "worker12345",
+    position: "Electrician",
+  });
+  if (!("id" in otherWorker)) throw new Error("Failed to create other worker");
+
+  const task1 = await createProviderTask(waterProvider, {
+    title: "Fix burst pipe at Market Junction",
+    description: "Replace 110mm coupling and verify pressure.",
+    reportRef: "CS-2026-0001",
+    priority: "urgent",
+    dueDate: new Date(Date.now() - 3600 * 1000).toISOString(),
+    assignedToId: mamme.id,
+  });
+  const task2 = await createProviderTask(waterProvider, {
+    title: "Inspect Kebele 04 reservoir valve",
+    description: "Routine pressure check and valve lubrication.",
+    reportRef: "CS-2026-0002",
+    priority: "medium",
+    dueDate: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(),
+    assignedToId: mamme.id,
+  });
+  await createProviderTask(electricProvider, {
+    title: "Private electric pole repair",
+    assignedToId: otherWorker.id,
+  });
+
+  if (typeof task1 === "string" || typeof task2 === "string") {
+    throw new Error("Failed to assign tasks");
+  }
+  return { mamme, task1, task2 };
+}
+
+describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
+  beforeEach(() => {
+    document.documentElement.dataset.theme = "light";
+    document.documentElement.style.colorScheme = "light";
+  });
+
+  it("keeps public navigation unified on Staff sign in and routes /worker/login to /staff", async () => {
+    renderApp("/");
+    expect(
+      await screen.findByRole("heading", { name: "Reported and solved in Dilla" })
+    ).toBeInTheDocument();
+
+    const header = document.querySelector("header")!;
+    expect(within(header).getByRole("link", { name: "Staff sign in" })).toHaveAttribute("href", "/staff");
+    expect(within(header).queryByRole("link", { name: "Worker portal" })).not.toBeInTheDocument();
+
+    renderApp("/worker/login");
+    expect(await screen.findByRole("heading", { name: "Staff sign in" })).toBeInTheDocument();
+  });
+
+  it("lets worker mamme sign in at /staff, isolates tasks, and updates progress & checklist", async () => {
+    const user = userEvent.setup();
+    const { task1, task2 } = await seedMammeWithTasks();
+
+    renderApp("/staff");
+    await signInAtStaff(user, "mamme", "worker12345");
+
+    expect(await screen.findByRole("heading", { name: "Welcome, Mamme Bekele" })).toBeInTheDocument();
+    expect(screen.getByText(task1.title)).toBeInTheDocument();
+    expect(screen.getByText(task2.title)).toBeInTheDocument();
+    expect(screen.queryByText("Private electric pole repair")).not.toBeInTheDocument();
+
+    const sidebar = screen.getByRole("navigation", { name: "Staff" });
+    expect(within(sidebar).getByRole("link", { name: /Assigned tasks/i })).toBeInTheDocument();
+    expect(within(sidebar).getByRole("link", { name: /Submit report/i })).toBeInTheDocument();
+    expect(within(sidebar).getByRole("link", { name: /Report history/i })).toBeInTheDocument();
+    expect(within(sidebar).getByRole("link", { name: /Notifications/i })).toBeInTheDocument();
+    expect(within(sidebar).getByRole("link", { name: /Profile/i })).toBeInTheDocument();
+    expect(within(sidebar).queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole("link", { name: "Organizations" })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole("link", { name: "Workers" })).not.toBeInTheDocument();
+
+    await user.click(within(sidebar).getByRole("link", { name: /Assigned tasks/i }));
+    expect(await screen.findByRole("heading", { name: "Assigned Tasks" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Overdue/i }));
+    expect(screen.getByText(task1.title)).toBeInTheDocument();
+    expect(screen.queryByText(task2.title)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: task1.title }));
+    expect(await screen.findByText("Update Progress & Status")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Task Status"), "in_progress");
+    await user.click(screen.getByRole("button", { name: "50%" }));
+    await user.type(screen.getByLabelText("Field Progress Note"), "Excavated joint and clamped leak.");
+    await user.click(screen.getByRole("button", { name: "Save Progress Update" }));
+
+    expect(await screen.findByText("Task progress and field log updated.")).toBeInTheDocument();
+    expect(screen.getByText("Excavated joint and clamped leak.")).toBeInTheDocument();
+
+    const firstStep = screen.getByLabelText("Inspect site & verify safety perimeter");
+    await user.click(firstStep);
+    expect(firstStep).toBeChecked();
+  });
+
+  it("lets worker mamme submit a completion report with image preview and track report history", async () => {
+    const user = userEvent.setup();
+    const { task1 } = await seedMammeWithTasks();
+
+    renderApp("/staff");
+    await signInAtStaff(user, "mamme", "worker12345");
+
+    const sidebar = await screen.findByRole("navigation", { name: "Staff" });
+    await user.click(within(sidebar).getByRole("link", { name: /Submit report/i }));
+    expect(await screen.findByRole("heading", { name: "Submit Completion Report" })).toBeInTheDocument();
+
+    await user.selectOptions(await screen.findByLabelText("Select Assigned Task"), task1.id);
+    await user.type(
+      screen.getByLabelText(/Work Completion Summary/i),
+      "Installed stainless 110mm repair clamp and verified zero leaks."
+    );
+    await user.type(screen.getByLabelText("Technical Action Taken"), "Shut valve, clamped joint, flushed line");
+    await user.type(screen.getByLabelText("Materials & Parts Used"), "110mm stainless clamp");
+
+    const fileInput = document.getElementById("worker-report-images") as HTMLInputElement;
+    const mockFile = new File(["png-bytes"], "pipe-repaired.png", { type: "image/png" });
+    await user.upload(fileInput, mockFile);
+
+    expect(await screen.findByText("pipe-repaired.png")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Submit Completion Report" }));
+
+    expect(await screen.findByRole("heading", { name: "Report History & Status Tracking" })).toBeInTheDocument();
+    expect(screen.getByText(/Installed stainless 110mm repair clamp/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "View report" }));
+    expect(await screen.findByText("Review Status Tracker")).toBeInTheDocument();
+    expect(screen.getByText("Status History Log")).toBeInTheDocument();
+  });
+
+  it("supports worker notifications, profile/password updates, theme toggle, and dashboard overview", async () => {
+    const user = userEvent.setup();
+    await seedMammeWithTasks();
+
+    renderApp("/staff");
+    await signInAtStaff(user, "mamme", "worker12345");
+    const sidebar = await screen.findByRole("navigation", { name: "Staff" });
+
+    await user.click(within(sidebar).getByRole("link", { name: /Notifications/i }));
+    expect(await screen.findByRole("heading", { name: "Notifications" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Mark all read" }));
+    expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
+
+    await user.click(within(sidebar).getByRole("link", { name: "Profile" }));
+    expect(await screen.findByRole("heading", { name: "Mamme Bekele" })).toBeInTheDocument();
+
+    const header = document.querySelector("header")!;
+    await user.click(within(header).getByRole("button", { name: "Switch to dark mode" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("civicshield-theme")).toBe("dark");
+
+    await user.type(screen.getByLabelText("Emergency Contact"), "Abeba (+251911000000)");
+    await user.click(screen.getByRole("button", { name: "Save Profile Changes" }));
+    expect(await screen.findByText("Worker profile and preferences saved.")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Current Password"), "worker12345");
+    await user.type(screen.getByLabelText("New Password (min 8 chars)"), "mammeNewPass8");
+    await user.type(screen.getByLabelText("Confirm New Password"), "mammeNewPass8");
+    await user.click(screen.getByRole("button", { name: "Change Password" }));
+    expect(await screen.findByText("Password updated successfully.")).toBeInTheDocument();
+  });
+});
