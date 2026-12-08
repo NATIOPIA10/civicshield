@@ -6,6 +6,7 @@ import {
   getProviderWorkerDetail,
   getSession,
   listProviderPasswordResets,
+  listProviderWorkerPerformance,
   listProviderWorkers,
   resetProviderWorkerPassword,
   updateProviderWorker,
@@ -15,12 +16,18 @@ import StatCard from "../components/StatCard";
 import { Alert, ConfirmDialog, PageHeader, ToastList, ToastMessage } from "../components/ui";
 import type {
   PasswordResetRequestItem,
+<<<<<<< HEAD
+  WorkerPerformanceResult,
+=======
+  WorkerDutyStatus,
+>>>>>>> main
   WorkerTask,
   WorkerTaskPriority,
   WorkerWithStats,
 } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useTranslation } from "react-i18next";
+import { AvailabilityBadge } from "../worker/components/StatusBadge";
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -36,6 +43,7 @@ export default function ProviderWorkersPage() {
   const [session] = useState(getSession);
 
   const [workers, setWorkers] = useState<WorkerWithStats[] | null>(null);
+  const [performance, setPerformance] = useState<WorkerPerformanceResult | null>(null);
   const [resets, setResets] = useState<PasswordResetRequestItem[]>([]);
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -61,7 +69,15 @@ export default function ProviderWorkersPage() {
 
   // Edit worker modal
   const [editingWorker, setEditingWorker] = useState<WorkerWithStats | null>(null);
-  const [editForm, setEditForm] = useState({ name: "", phone: "", email: "", position: "" });
+  const [editForm, setEditForm] = useState({
+    name: "",
+    phone: "",
+    email: "",
+    position: "",
+    availability: "on_duty" as WorkerDutyStatus,
+    shift: "",
+    kebele: "",
+  });
   const [editError, setEditError] = useState("");
   const [editBusy, setEditBusy] = useState(false);
 
@@ -97,12 +113,14 @@ export default function ProviderWorkersPage() {
 
   const loadWorkers = useCallback(async () => {
     if (!session || session.role !== "provider") return;
-    const [list, resetList] = await Promise.all([
+    const [list, resetList, perf] = await Promise.all([
       listProviderWorkers(session, { q, status: statusFilter }),
       listProviderPasswordResets(session),
+      listProviderWorkerPerformance(session),
     ]);
     setWorkers(list);
     setResets(resetList);
+    setPerformance(perf);
   }, [session, q, statusFilter]);
 
   useEffect(() => {
@@ -154,6 +172,9 @@ export default function ProviderWorkersPage() {
       phone: w.phone ?? "",
       email: w.email ?? "",
       position: w.position ?? "",
+      availability: w.availability ?? "on_duty",
+      shift: w.shift ?? "Day (08:00 – 17:00)",
+      kebele: w.kebele ?? "",
     });
     setEditError("");
   };
@@ -293,6 +314,119 @@ export default function ProviderWorkersPage() {
         </div>
       )}
 
+      {/* Worker performance ranking */}
+      {performance && performance.results.length > 0 && (
+        <section className="mt-6 card rounded-2xl p-6" aria-labelledby="performance-heading">
+          <div className="flex flex-wrap items-end justify-between gap-4 p-5 border-b border-line pb-4">
+            <div>
+              <h2 id="performance-heading" className="text-base font-semibold">
+                {t("Worker performance ranking")}
+              </h2>
+              <p className="mt-0.5 text-sm text-muted">
+                {t(
+                  "Ranked by task completion rate, then completed tasks, then fewest overdue."
+                )}
+              </p>
+            </div>
+            <StatCard
+              hero
+              label={t("Top performer")}
+              value={
+                performance.results[0] ? performance.results[0].worker.name : "—"
+              }
+              hint={
+                performance.results[0]
+                  ? t(
+                      "{{rate}}% completion rate · {{done}} tasks done",
+                      {
+                        rate: Math.round(
+                          performance.results[0].completionRate * 100
+                        ),
+                        done: performance.results[0].completedTasks,
+                      }
+                    )
+                  : t("No ranked workers yet")
+              }
+            />
+          </div>
+          <div className="overflow-x-auto border-t border-line">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-paper text-muted">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">{t("Rank")}</th>
+                  <th className="px-4 py-3 font-semibold">{t("Worker")}</th>
+                  <th className="px-4 py-3 font-semibold">{t("Position")}</th>
+                  <th className="px-4 py-3 font-semibold">{t("Completion")}</th>
+                  <th className="px-4 py-3 font-semibold">{t("Tasks")}</th>
+                  <th className="px-4 py-3 font-semibold">{t("Overdue")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {performance.results.map((entry) => {
+                  const isTop = entry.rank === 1;
+                  return (
+                    <tr
+                      key={entry.worker.id}
+                      className={`border-t border-line hover:bg-paper ${
+                        isTop ? "bg-gold-soft" : ""
+                      }`}
+                    >
+                      <td className="px-4 py-3">
+                        <span
+                          className={`pill font-semibold ${
+                            isTop
+                              ? "bg-civic text-civic-dark"
+                              : "bg-surface text-muted"
+                          }`}
+                        >
+                          #{entry.rank}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className={`font-semibold ${isTop ? "text-civic-dark" : ""}`}>
+                          {entry.worker.name}
+                        </p>
+                        <p className="font-mono text-xs text-muted">
+                          @{entry.worker.username}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        {entry.worker.position || "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="block font-medium">
+                          {(entry.completionRate * 100).toFixed(0)}%
+                        </span>
+                        <span className="text-muted">
+                          {t("{{done}} completed / {{assigned}} assigned", {
+                            done: entry.completedTasks,
+                            assigned: entry.assignedTasks,
+                          })}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`pill ${entry.overdueTasks > 0 ? "bg-alert-soft text-alert" : "bg-civic-soft text-civic-dark"}`}>
+                          {entry.overdueTasks}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-muted">
+                        {t(
+                          "{{pending}} pending · {{inProgress}} in progress",
+                          {
+                            pending: entry.pendingTasks,
+                            inProgress: entry.inProgressTasks,
+                          }
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       <div className="mt-6 grid gap-6 xl:grid-cols-12 xl:items-start">
         <section className="card overflow-hidden rounded-2xl xl:col-span-8" aria-labelledby="workers-list-heading">
           <div className="flex flex-wrap items-end justify-between gap-4 p-5">
@@ -344,7 +478,7 @@ export default function ProviderWorkersPage() {
                 <tr>
                   <th className="px-4 py-3 font-semibold">{t("Worker")}</th>
                   <th className="px-4 py-3 font-semibold">{t("Position")}</th>
-                  <th className="px-4 py-3 font-semibold">{t("Contact")}</th>
+                  <th className="px-4 py-3 font-semibold">Duty &amp; shift</th>
                   <th className="px-4 py-3 font-semibold">{t("Work summary")}</th>
                   <th className="px-4 py-3 font-semibold">{t("Status")}</th>
                   <th className="px-4 py-3 font-semibold">{t("Actions")}</th>
@@ -377,10 +511,10 @@ export default function ProviderWorkersPage() {
                         <p className="font-mono text-xs text-muted">{w.username}</p>
                       </td>
                       <td className="px-4 py-3">{w.position || "—"}</td>
-                      <td className="px-4 py-3 text-xs text-muted">
-                        {w.phone && <p>{w.phone}</p>}
-                        {w.email && <p>{w.email}</p>}
-                        {!w.phone && !w.email && "—"}
+                      <td className="px-4 py-3 text-xs">
+                        <AvailabilityBadge availability={w.availability ?? "on_duty"} />
+                        <p className="mt-1 text-muted">{w.shift || "Day (08:00 – 17:00)"}</p>
+                        {w.kebele && <p className="font-medium text-ink">{w.kebele}</p>}
                       </td>
                       <td className="px-4 py-3 text-xs">
                         <span className="block font-medium">
@@ -724,6 +858,18 @@ export default function ProviderWorkersPage() {
             <input id="ew-phone" value={editForm.phone} onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))} className="input mt-1" />
             <label htmlFor="ew-email" className="mt-3 block text-sm font-semibold">{t("Email address")}</label>
             <input id="ew-email" type="email" value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} className="input mt-1" />
+            <label htmlFor="ew-duty" className="mt-3 block text-sm font-semibold">Duty status</label>
+            <select id="ew-duty" value={editForm.availability} onChange={(e) => setEditForm((f) => ({ ...f, availability: e.target.value as WorkerDutyStatus }))} className="input mt-1">
+              <option value="on_duty">On Duty</option>
+              <option value="in_field">In Field</option>
+              <option value="on_break">On Break</option>
+              <option value="off_duty">Off Duty</option>
+              <option value="on_leave">On Leave</option>
+            </select>
+            <label htmlFor="ew-shift" className="mt-3 block text-sm font-semibold">Shift</label>
+            <input id="ew-shift" value={editForm.shift} onChange={(e) => setEditForm((f) => ({ ...f, shift: e.target.value }))} placeholder="e.g., Day (08:00 – 17:00)" className="input mt-1" />
+            <label htmlFor="ew-kebele" className="mt-3 block text-sm font-semibold">Place / Kebele</label>
+            <input id="ew-kebele" value={editForm.kebele} onChange={(e) => setEditForm((f) => ({ ...f, kebele: e.target.value }))} placeholder="e.g., Kebele 02 · Central Market" className="input mt-1" />
             {editError && <div className="mt-3"><Alert tone="error" role="alert">{editError}</Alert></div>}
             <div className="mt-5 flex justify-end gap-3">
               <button type="button" onClick={() => setEditingWorker(null)} className="btn btn-ghost btn-sm">{t("Cancel")}</button>

@@ -92,7 +92,8 @@ describe("Phase 1: Staff Authentication & Worker Management", () => {
     await user.click(screen.getByRole("button", { name: "Add worker" }));
 
     expect(await screen.findByText("Worker abebe_water created.")).toBeInTheDocument();
-    expect(await screen.findByText("Abebe Kebede")).toBeInTheDocument();
+    const workersList = screen.getByRole("region", { name: "Organization workers" });
+    expect(await within(workersList).findByText("Abebe Kebede")).toBeInTheDocument();
 
     // Open Tasks & assign a task to Abebe
     await user.click(screen.getByRole("button", { name: "Tasks" }));

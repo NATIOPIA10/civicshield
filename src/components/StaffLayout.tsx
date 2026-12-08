@@ -25,12 +25,23 @@ interface NavItem {
 
 const ITEMS: NavItem[] = [
   { to: "/staff", label: "Reports", icon: "clipboard", roles: ["admin", "provider"] },
+  { to: "/staff/provider/overview", label: "Overview", icon: "chart", roles: ["provider"] },
   { to: "/staff/dashboard", label: "Dashboard", icon: "chart", roles: ["admin"] },
   { to: "/staff/workers", label: "Worker monitoring", icon: "briefcase", roles: ["admin"] },
   { to: "/staff/organizations", label: "Organizations", icon: "building", roles: ["admin"] },
   { to: "/staff/users", label: "Staff accounts", icon: "users", roles: ["admin"] },
   { to: "/staff/provider/workers", label: "Workers", icon: "users", roles: ["provider"] },
+  { to: "/staff/provider/tasks", label: "Task assignments", icon: "briefcase", roles: ["provider"] },
+  { to: "/staff/provider/worker-reports", label: "Worker reports", icon: "checkCircle", roles: ["provider"] },
+  { to: "/staff/provider/admin-reports", label: "Submit to admin", icon: "arrowUpRight", roles: ["provider"] },
+  { to: "/staff/provider/notifications", label: "Notifications", icon: "bell", roles: ["provider"] },
+  { to: "/staff/provider/profile", label: "Profile", icon: "user", roles: ["provider"] },
   { to: "/staff/worker", label: "My dashboard", icon: "briefcase", roles: ["worker"] },
+  { to: "/staff/worker/tasks", label: "Assigned tasks", icon: "clipboard", roles: ["worker"] },
+  { to: "/staff/worker/submit-report", label: "Submit report", icon: "camera", roles: ["worker"] },
+  { to: "/staff/worker/reports", label: "Report history", icon: "checkCircle", roles: ["worker"] },
+  { to: "/staff/worker/notifications", label: "Notifications", icon: "bell", roles: ["worker"] },
+  { to: "/staff/worker/profile", label: "Profile", icon: "user", roles: ["worker"] },
 ];
 
 export default function StaffLayout() {
@@ -202,7 +213,19 @@ export default function StaffLayout() {
                   to={i.to}
                   end={i.to === "/staff" || i.to === "/staff/worker"}
                   className={({ isActive }) =>
-                    item(isActive || (i.to === "/staff" && pathname.startsWith("/staff/report/")))
+                    item(
+                      isActive ||
+                        (i.to === "/staff" && pathname.startsWith("/staff/report/")) ||
+<<<<<<< HEAD
+=======
+                        (i.to === "/staff/provider/worker-reports" &&
+                          pathname.startsWith("/staff/provider/worker-reports/")) ||
+>>>>>>> main
+                        (i.to === "/staff/worker/tasks" && pathname.startsWith("/staff/worker/tasks/")) ||
+                        (i.to === "/staff/worker/reports" && pathname.startsWith("/staff/worker/reports/")) ||
+                        (i.to === "/staff/worker/submit-report" &&
+                          pathname.startsWith("/staff/worker/submit-report/"))
+                    )
                   }
                 >
                   <Icon name={i.icon} className="h-5 w-5" />
@@ -371,9 +394,38 @@ export default function StaffLayout() {
           </div>
         </header>
 
-        <main id="main" tabIndex={-1} className="flex-1 p-4 outline-none sm:p-6 lg:p-8">
+        <main id="main" tabIndex={-1} className={`flex-1 p-4 outline-none sm:p-6 lg:p-8 ${session.role === "worker" ? "pb-24 md:pb-8" : ""}`}>
           <Outlet />
         </main>
+
+        {session.role === "worker" && (
+          <nav
+            aria-label="Mobile worker navigation"
+            className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-surface/95 px-1 py-1.5 backdrop-blur md:hidden"
+          >
+            {[
+              { to: "/staff/worker", label: "Home", icon: "briefcase" as const, end: true },
+              { to: "/staff/worker/tasks", label: "Tasks", icon: "clipboard" as const },
+              { to: "/staff/worker/submit-report", label: "Report", icon: "camera" as const },
+              { to: "/staff/worker/notifications", label: "Alerts", icon: "bell" as const },
+              { to: "/staff/worker/profile", label: "Profile", icon: "user" as const },
+            ].map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[11px] font-semibold ${
+                    isActive ? "text-civic" : "text-muted"
+                  }`
+                }
+              >
+                <Icon name={item.icon} className="h-5 w-5" />
+                <span>{item.label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        )}
       </div>
     </div>
   );

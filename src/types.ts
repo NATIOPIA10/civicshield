@@ -122,16 +122,22 @@ export interface Organization {
   createdAt?: string;
 }
 
+export type WorkerDutyStatus = "on_duty" | "in_field" | "on_break" | "off_duty" | "on_leave";
+
 export interface StaffUser {
   id: string;
   name: string;
   username: string;
   email?: string;
   phone?: string;
+  emergencyContact?: string;
   position?: string;
   role: StaffRole;
   orgId?: string;
   organizationName?: string;
+  availability?: WorkerDutyStatus;
+  shift?: string;
+  kebele?: string;
   isActive?: boolean;
   mustChangePassword?: boolean;
   createdAt?: string;
@@ -146,6 +152,26 @@ export interface WorkerWithStats extends StaffUser {
   overdueTasksCount: number;
 }
 
+/** A single worker's performance entry in a provider ranking. */
+export interface WorkerPerformanceEntry {
+  rank: number;
+  worker: WorkerWithStats;
+  assignedTasks: number;
+  completedTasks: number;
+  pendingTasks: number;
+  inProgressTasks: number;
+  overdueTasks: number;
+  completionRate: number; // 0..1
+}
+
+/** Provider worker performance ranking response. */
+export interface WorkerPerformanceResult {
+  organizationId: string;
+  organizationName: string;
+  totalWorkers: number;
+  results: WorkerPerformanceEntry[];
+}
+
 export type WorkerTaskStatus = "pending" | "in_progress" | "completed";
 export type WorkerTaskPriority = "low" | "medium" | "high" | "urgent";
 
@@ -154,6 +180,11 @@ export interface WorkerTask {
   title: string;
   description: string;
   reportRef?: string;
+  category?: CategoryId;
+  area?: string;
+  lat?: number;
+  lng?: number;
+  shift?: string;
   orgId: string;
   organizationName?: string;
   assignedToId: string;
@@ -165,9 +196,26 @@ export interface WorkerTask {
   dueDate?: string | null;
   completedAt?: string | null;
   completionNotes?: string;
+  progressPercent?: number;
+  progressNote?: string;
+  checklist?: string[];
   isOverdue: boolean;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface WorkerCompletionReport {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  reportRef?: string;
+  summary: string;
+  technicalAction: string;
+  materials: string;
+  images: { name: string; data?: string }[];
+  submittedAt: string;
+  reviewStatus: "pending" | "approved" | "returned";
+  statusHistory: { status: string; at: string; note?: string }[];
 }
 
 export interface WorkerNotification {
@@ -267,7 +315,11 @@ export interface StaffSession {
   username?: string;
   email?: string;
   phone?: string;
+  emergencyContact?: string;
   position?: string;
+  availability?: WorkerDutyStatus;
+  shift?: string;
+  kebele?: string;
   mustChangePassword?: boolean;
   rememberMe?: boolean;
 }
@@ -285,3 +337,93 @@ export type StaffAction =
   | { type: "change_category"; category: CategoryId; reason: string }
   | { type: "reassign"; orgId: string }
   | { type: "set_visibility"; hidePhoto: boolean; hideLocation: boolean; hideEvidence?: boolean };
+
+/* ---------------- Service Provider Portal Types ---------------- */
+
+export type ProviderReportStatus =
+  | "submitted"
+  | "under_review"
+  | "approved"
+  | "rejected"
+  | "revision_requested";
+
+export interface ProviderCompletionReport {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  workerId: string;
+  workerName: string;
+  workerUsername: string;
+  orgId: string;
+  organizationName: string;
+  category: CategoryId;
+  area: string;
+  summary: string;
+  actionTaken: string;
+  materialsUsed: string;
+  hoursSpent: number;
+  completedAt: string;
+  submittedAt: string;
+  updatedAt: string;
+  status: ProviderReportStatus;
+  reviewerName?: string | null;
+  reviewerComment?: string | null;
+  reviewedAt?: string | null;
+  images: { id: string; name: string; dataUrl: string; caption: string; uploadedAt: string }[];
+  statusHistory: {
+    id: string;
+    status: ProviderReportStatus;
+    timestamp: string;
+    actor: string;
+    note: string;
+  }[];
+}
+
+export interface ProviderReportReviewInput {
+  action: "approve" | "reject" | "revision_requested";
+  feedback: string;
+}
+
+export interface ProviderStats {
+  totalWorkers: number;
+  activeWorkers: number;
+  totalAssignments: number;
+  pendingAssignments: number;
+  inProgressAssignments: number;
+  completedAssignments: number;
+  overdueAssignments: number;
+  reportsAwaitingReview: number;
+  reportsApproved: number;
+  reportsRejected: number;
+  reportsRevisionRequested: number;
+  completionRate: number;
+}
+
+export interface ProviderAssignment {
+  id: string;
+  title: string;
+  description: string;
+  reportRef?: string;
+  workerId: string;
+  workerName: string;
+  workerUsername: string;
+  category: CategoryId;
+  priority: WorkerTaskPriority;
+  status: WorkerTaskStatus;
+  dueDate?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  isOverdue: boolean;
+  completionReportId?: string | null;
+}
+
+export interface ProviderNotification {
+  id: string;
+  title: string;
+  message: string;
+  kind: string;
+  isRead: boolean;
+  createdAt: string;
+  relatedTaskId?: string | null;
+  relatedReportId?: string | null;
+}
