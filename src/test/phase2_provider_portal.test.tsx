@@ -7,6 +7,9 @@ import { createProviderWorker, staffLoginDetailed } from "../api/client";
 
 vi.mock("../components/ReportMap", () => ({ default: () => <div>Map placeholder</div> }));
 vi.mock("../components/SpotMap", () => ({ default: () => <div>Spot map placeholder</div> }));
+vi.mock("../components/LocationPicker", () => ({
+  default: () => <div>Location picker placeholder</div>,
+}));
 
 const renderApp = (initialPath = "/staff") =>
   render(
@@ -103,9 +106,19 @@ describe("Phase 2: Service Provider Full Workflow (Assign, Review Worker Report,
     await signIn(user, "provider_water", "provider12345");
     const providerNav = await screen.findByRole("navigation", { name: "Staff" });
 
-    // Check Overview
+    // Check Overview + Set Shift & Kebele + Duty Status
     await user.click(within(providerNav).getByRole("link", { name: "Overview" }));
     expect(await screen.findByRole("heading", { name: /Provider Overview/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Set shift & kebele" }));
+    const shiftInput = await screen.findByLabelText("Assigned shift");
+    await user.clear(shiftInput);
+    await user.type(shiftInput, "Morning (06:00 – 14:00)");
+    const kebeleInput = screen.getByLabelText("Assigned Place / Kebele");
+    await user.clear(kebeleInput);
+    await user.type(kebeleInput, "Kebele 02 · Central Market");
+    await user.click(screen.getByRole("button", { name: "Save schedule" }));
+    expect(await screen.findByText(/Morning \(06:00 – 14:00\)/i)).toBeInTheDocument();
+    expect(screen.getByText("Kebele 02 · Central Market")).toBeInTheDocument();
 
     // Open Worker reports -> Review & Action
     await user.click(within(providerNav).getByRole("link", { name: "Worker reports" }));
@@ -138,12 +151,30 @@ describe("Phase 2: Service Provider Full Workflow (Assign, Review Worker Report,
     await signIn(user, "provider_water", "provider12345");
     const sidebar = await screen.findByRole("navigation", { name: "Staff" });
 
-    // Task assignments page
+    // Task assignments page with citizen-report auto-fill
     await user.click(within(sidebar).getByRole("link", { name: "Task assignments" }));
-    expect(await screen.findByRole("heading", { name: "Task Assignments" })).toBeInTheDocument();
-    await user.type(await screen.findByLabelText("Task title"), "Check pressure gauge");
+    expect(
+      await screen.findByRole("heading", { name: "Task Assignments & Dispatch" })
+    ).toBeInTheDocument();
+    await user.selectOptions(
+      await screen.findByLabelText(/Citizen Report \(auto-fills/i),
+      "CS-2026-0001"
+    );
+    expect(screen.getByLabelText("Task title")).toHaveValue(
+      "Resolve CS-2026-0001: Dilla, near the main market"
+    );
+    expect(screen.getByLabelText("Place / Kebele")).toHaveValue("Dilla, near the main market");
     await user.click(screen.getByRole("button", { name: "Assign task to worker" }));
-    expect(await screen.findByText(/Assigned "Check pressure gauge" to Mamme Bekele/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Assigned "Resolve CS-2026-0001: Dilla, near the main market" to Mamme Bekele/i)
+    ).toBeInTheDocument();
+
+    // Submit to admin page
+    await user.click(within(sidebar).getByRole("link", { name: "Submit to admin" }));
+    expect(
+      await screen.findByRole("heading", { name: "Provider Reports to City Administrator" })
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "CS-2026-0001" })).toBeInTheDocument();
 
     // Notifications page
     await user.click(within(sidebar).getByRole("link", { name: "Notifications" }));
@@ -176,6 +207,30 @@ describe("Phase 2: Service Provider Full Workflow (Assign, Review Worker Report,
     await user.type(screen.getByLabelText("Current Password"), "provider12345");
     await user.type(screen.getByLabelText("New Password (min 8 chars)"), "providerNew88");
     await user.type(screen.getByLabelText("Confirm New Password"), "providerNew88");
+    await user.click(screen.getByRole("button", { name: "Change Password" }));
+    expect(await screen.findByText("Password updated successfully.")).toBeInTheDocument();
+  });
+
+  it("lets the city administrator open Admin Profile, update details, and change password", async () => {
+    const user = userEvent.setup();
+    renderApp("/staff");
+
+    await signIn(user, "admin", "admin12345");
+    const sidebar = await screen.findByRole("navigation", { name: "Staff" });
+    await user.click(within(sidebar).getByRole("link", { name: "Profile" }));
+
+    expect(await screen.findByRole("heading", { name: "Administrator Profile" })).toBeInTheDocument();
+    expect(screen.getByText("City Administrator")).toBeInTheDocument();
+
+    const phone = screen.getByLabelText("Phone Number");
+    await user.clear(phone);
+    await user.type(phone, "+251 46 331 0011");
+    await user.click(screen.getByRole("button", { name: "Save Profile Changes" }));
+    expect(await screen.findByText("Administrator profile and preferences saved.")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Current Password"), "admin12345");
+    await user.type(screen.getByLabelText("New Password (min 8 chars)"), "adminNew99");
+    await user.type(screen.getByLabelText("Confirm New Password"), "adminNew99");
     await user.click(screen.getByRole("button", { name: "Change Password" }));
     expect(await screen.findByText("Password updated successfully.")).toBeInTheDocument();
   });

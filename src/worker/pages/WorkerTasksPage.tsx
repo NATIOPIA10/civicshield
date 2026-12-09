@@ -1,17 +1,21 @@
-<<<<<<< HEAD
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Icon } from "../../components/icons";
+import { Alert } from "../../components/ui";
+import { areaMapSearchLink, googleMapsDirectionsLink } from "../../mapLinks";
 import { TaskCard } from "../components/TaskCard";
+import { WorkerTasksMap } from "../components/WorkerTasksMap";
 import { useWorkerAuth } from "../context/WorkerAuthContext";
 import { useWorkerData } from "../context/WorkerDataContext";
-import type { TaskPriority, TaskStatus, WorkerCategory } from "../types/worker";
+import type { WorkerTaskPriority as TaskPriority } from "../../types";
+import type { TaskStatus, WorkerCategory } from "../types/worker";
 import { isTaskOverdue } from "../utils/storage";
 
 type StatusFilter = "all" | TaskStatus | "overdue";
 type PriorityFilter = "all" | TaskPriority;
 type CategoryFilter = "all" | WorkerCategory;
 type SortKey = "due_asc" | "priority_desc" | "updated_desc";
+type ViewMode = "list" | "by_location" | "map";
 
 const PRIORITY_RANK: Record<TaskPriority, number> = {
   urgent: 4,
@@ -29,13 +33,24 @@ export function WorkerTasksPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
   const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [locationFilter, setLocationFilter] = useState("all");
   const [sortBy, setSortBy] = useState<SortKey>("due_asc");
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const paramStatus = searchParams.get("status") as StatusFilter | null;
     if (paramStatus) setStatusFilter(paramStatus);
   }, [searchParams]);
+
+  const locations = useMemo(() => {
+    const unique = new Set<string>();
+    tasks.forEach((task) => {
+      if (task.area?.trim()) unique.add(task.area.trim());
+    });
+    return Array.from(unique).sort();
+  }, [tasks]);
 
   const filteredTasks = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -50,6 +65,7 @@ export function WorkerTasksPage() {
 
         if (priorityFilter !== "all" && task.priority !== priorityFilter) return false;
         if (categoryFilter !== "all" && task.category !== categoryFilter) return false;
+        if (locationFilter !== "all" && task.area !== locationFilter) return false;
 
         if (needle) {
           const hay = [
@@ -73,22 +89,49 @@ export function WorkerTasksPage() {
         if (sortBy === "updated_desc") {
           return +new Date(b.updatedAt) - +new Date(a.updatedAt);
         }
-        return +new Date(a.dueDate) - +new Date(b.dueDate);
+        const aDue = a.dueDate ? new Date(a.dueDate).getTime() : Number.POSITIVE_INFINITY;
+        const bDue = b.dueDate ? new Date(b.dueDate).getTime() : Number.POSITIVE_INFINITY;
+        return aDue - bDue;
       });
-  }, [tasks, statusFilter, priorityFilter, categoryFilter, query, sortBy]);
+  }, [tasks, statusFilter, priorityFilter, categoryFilter, locationFilter, query, sortBy]);
+
+  const groupedByLocation = useMemo(() => {
+    const groups = new Map<string, typeof filteredTasks>();
+    for (const task of filteredTasks) {
+      const location = task.area || "Unassigned location";
+      const group = groups.get(location) ?? [];
+      group.push(task);
+      groups.set(location, group);
+    }
+    return Array.from(groups.entries());
+  }, [filteredTasks]);
 
   const hasActiveFilters =
     statusFilter !== "all" ||
     priorityFilter !== "all" ||
     categoryFilter !== "all" ||
+    locationFilter !== "all" ||
     Boolean(query.trim());
 
   const clearFilters = () => {
     setStatusFilter("all");
     setPriorityFilter("all");
     setCategoryFilter("all");
+    setLocationFilter("all");
     setQuery("");
     setSearchParams({});
+  };
+
+  const startTask = async (taskId: string) => {
+    setError("");
+    const task = tasks.find((item) => item.id === taskId);
+    const result = await updateTaskProgress({
+      taskId,
+      status: "in_progress",
+      progressPercent: Math.max(task?.progressPercent ?? 0, 15),
+      note: "Started field work from Assigned Tasks.",
+    });
+    if (!result.ok) setError(result.error ?? "Could not start task.");
   };
 
   const statusTabs: { key: StatusFilter; label: string; count: number }[] = [
@@ -113,7 +156,7 @@ export function WorkerTasksPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="animate-enter space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
@@ -129,8 +172,12 @@ export function WorkerTasksPage() {
       </div>
 
       {/* Filter Bar */}
-      <section className="card rounded-2xl p-5" aria-label="Task filters">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+      <section className="card rounded-2xl p-4 sm:p-5" aria-label="Task filters">
+        <div
+          className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
+          role="group"
+          aria-label="Filter by status"
+        >
           {statusTabs.map((tab) => {
             const active = statusFilter === tab.key;
             return (
@@ -143,7 +190,7 @@ export function WorkerTasksPage() {
                   if (tab.key === "all") setSearchParams({});
                   else setSearchParams({ status: tab.key });
                 }}
-                className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+                className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
                   active
                     ? "bg-civic text-white"
                     : "border border-line bg-paper text-ink hover:bg-civic-soft"
@@ -162,7 +209,7 @@ export function WorkerTasksPage() {
           })}
         </div>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <div className="relative">
             <label htmlFor="worker-tasks-search" className="mb-1 block text-xs font-semibold text-muted">
               Search tasks
@@ -234,6 +281,44 @@ export function WorkerTasksPage() {
               <option value="updated_desc">Recently updated</option>
             </select>
           </div>
+          <div>
+            <label htmlFor="worker-tasks-location" className="mb-1 block text-xs font-semibold text-muted">
+              Location
+            </label>
+            <select
+              id="worker-tasks-location"
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              className="input text-sm"
+            >
+              <option value="all">All locations</option>
+              {locations.map((location) => (
+                <option key={location} value={location}>{location}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="grid w-full grid-cols-3 rounded-full border border-line bg-surface p-0.5 sm:inline-flex sm:w-auto" role="group" aria-label="View tasks as">
+            {([
+              ["list", "List"],
+              ["by_location", "By location"],
+              ["map", "Map"],
+            ] as const).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={viewMode === mode}
+                onClick={() => setViewMode(mode)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+                  viewMode === mode ? "bg-civic text-white" : "text-muted hover:text-ink"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {hasActiveFilters && (
@@ -244,6 +329,12 @@ export function WorkerTasksPage() {
           </div>
         )}
       </section>
+
+      {error && (
+        <Alert tone="error" role="alert">
+          {error}
+        </Alert>
+      )}
 
       {/* Task Grid */}
       {loading ? (
@@ -262,188 +353,11 @@ export function WorkerTasksPage() {
             </button>
           )}
         </div>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredTasks.map((task) => (
-            <TaskCard
-              key={task.id}
-              task={task}
-              compact={worker?.preferences.compactTaskCards}
-              onStartTask={(taskId) => {
-                void updateTaskProgress({
-                  taskId,
-                  status: "in_progress",
-                  progressPercent: Math.max(task.progressPercent, 15),
-                  note: "Started field work from Assigned Tasks.",
-                });
-              }}
-            />
-          ))}
-        </div>
-=======
-import { useMemo, useState } from "react";
-import { Icon } from "../../components/icons";
-import SpotMap from "../../components/SpotMap";
-import { Alert, PageHeader } from "../../components/ui";
-import { directionsLink, mapLink } from "../../mapLinks";
-import { TaskCard } from "../components/TaskCard";
-import { useWorkerData } from "../context/WorkerDataContext";
-import type { WorkerAssignedTask } from "../types/worker";
-import { isTaskOverdue } from "../utils/storage";
-
-type TaskFilter = "all" | "pending" | "in_progress" | "completed" | "overdue";
-type ViewMode = "list" | "by_location" | "map";
-
-const FILTERS: { id: TaskFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "pending", label: "Pending" },
-  { id: "in_progress", label: "In progress" },
-  { id: "completed", label: "Completed" },
-  { id: "overdue", label: "Overdue" },
-];
-
-export function WorkerTasksPage() {
-  const { loading, tasks, updateTaskProgress } = useWorkerData();
-  const [filter, setFilter] = useState<TaskFilter>("all");
-  const [locationFilter, setLocationFilter] = useState("all");
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [error, setError] = useState("");
-
-  const locations = useMemo(() => {
-    const unique = new Set<string>();
-    tasks.forEach((t) => {
-      if (t.area?.trim()) unique.add(t.area.trim());
-    });
-    return Array.from(unique).sort();
-  }, [tasks]);
-
-  const visibleTasks = useMemo(() => {
-    return tasks.filter((task) => {
-      if (filter === "overdue") {
-        if (!isTaskOverdue(task.dueDate, task.status)) return false;
-      } else if (filter !== "all" && task.status !== filter) {
-        return false;
-      }
-      if (locationFilter !== "all" && task.area !== locationFilter) return false;
-      return true;
-    });
-  }, [tasks, filter, locationFilter]);
-
-  const groupedByLocation = useMemo(() => {
-    const groups = new Map<string, WorkerAssignedTask[]>();
-    for (const t of visibleTasks) {
-      const key = t.area || "Unassigned location";
-      const list = groups.get(key) ?? [];
-      list.push(t);
-      groups.set(key, list);
-    }
-    return Array.from(groups.entries());
-  }, [visibleTasks]);
-
-  const tasksWithCoords = useMemo(
-    () => visibleTasks.filter((t) => t.lat !== undefined && t.lng !== undefined),
-    [visibleTasks]
-  );
-
-  const startTask = async (taskId: string) => {
-    setError("");
-    const result = await updateTaskProgress({
-      taskId,
-      status: "in_progress",
-      progressPercent: 35,
-      note: "Started work.",
-    });
-    if (!result.ok) setError(result.error ?? "Could not start task.");
-  };
-
-  if (loading) return <p className="text-muted">Loading tasks...</p>;
-
-  return (
-    <div>
-      <PageHeader
-        title="Assigned Tasks"
-        subtitle="Filter your work by status or kebele/location, group by place, or open field GPS directions on mobile."
-      />
-
-      <div className="card mb-5 flex flex-col gap-4 rounded-2xl p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Task filters">
-          {FILTERS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={filter === item.id}
-              onClick={() => setFilter(item.id)}
-              className={`btn btn-sm ${filter === item.id ? "btn-primary" : "btn-ghost"}`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <label htmlFor="wt-loc-filter" className="sr-only">
-              Filter by location or kebele
-            </label>
-            <select
-              id="wt-loc-filter"
-              aria-label="Filter by location"
-              value={locationFilter}
-              onChange={(e) => setLocationFilter(e.target.value)}
-              className="rounded-full border border-line bg-surface px-4 py-2 text-sm font-medium focus:border-civic"
-            >
-              <option value="all">All locations ({tasks.length})</option>
-              {locations.map((loc) => (
-                <option key={loc} value={loc}>
-                  {loc}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div
-            className="inline-flex rounded-full border border-line bg-surface p-0.5"
-            role="group"
-            aria-label="View tasks as"
-          >
-            {(
-              [
-                ["list", "List"],
-                ["by_location", "By location"],
-                ["map", "Map"],
-              ] as const
-            ).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={viewMode === mode}
-                onClick={() => setViewMode(mode)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
-                  viewMode === mode ? "bg-civic text-white" : "text-muted hover:text-ink"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {error && (
-        <div className="mb-4">
-          <Alert tone="error" role="alert">
-            {error}
-          </Alert>
-        </div>
-      )}
-
-      {visibleTasks.length === 0 ? (
-        <div className="card p-6 text-center text-muted">No tasks match this filter.</div>
       ) : viewMode === "by_location" ? (
         <div className="space-y-6">
           {groupedByLocation.map(([locationName, groupTasks]) => {
             const firstCoord = groupTasks.find(
-              (t) => t.lat !== undefined && t.lng !== undefined
+              (task) => task.lat !== undefined && task.lng !== undefined
             );
             return (
               <section key={locationName} className="space-y-3">
@@ -455,21 +369,34 @@ export function WorkerTasksPage() {
                       {groupTasks.length} {groupTasks.length === 1 ? "task" : "tasks"}
                     </span>
                   </div>
-                  {firstCoord && firstCoord.lat !== undefined && firstCoord.lng !== undefined && (
+                  {firstCoord?.lat !== undefined && firstCoord.lng !== undefined ? (
                     <a
-                      href={directionsLink(firstCoord.lat, firstCoord.lng)}
+                      href={googleMapsDirectionsLink(firstCoord.lat, firstCoord.lng)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn btn-secondary btn-sm"
                     >
-                      Get directions
+                      Go to map
+                    </a>
+                  ) : (
+                    <a
+                      href={areaMapSearchLink(locationName)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary btn-sm"
+                    >
+                      Go to map
                     </a>
                   )}
                 </div>
                 <ul className="grid gap-4 md:grid-cols-2">
                   {groupTasks.map((task) => (
                     <li key={task.id}>
-                      <TaskCard task={task} onStartTask={startTask} />
+                      <TaskCard
+                        task={task}
+                        compact={worker?.preferences.compactTaskCards}
+                        onStartTask={(taskId) => void startTask(taskId)}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -478,66 +405,20 @@ export function WorkerTasksPage() {
           })}
         </div>
       ) : viewMode === "map" ? (
-        <div className="space-y-4">
-          {tasksWithCoords.length === 0 ? (
-            <div className="card rounded-2xl p-6 text-center text-sm text-muted">
-              None of these tasks have exact GPS coordinates pinned yet. Use{" "}
-              <button
-                type="button"
-                onClick={() => setViewMode("by_location")}
-                className="link font-semibold"
-              >
-                By location
-              </button>{" "}
-              to view tasks grouped by kebele and place name.
-            </div>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2">
-              {tasksWithCoords.map((t) => (
-                <div key={t.id} className="card space-y-3 rounded-2xl p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-mono text-xs font-bold text-civic">{t.id}</p>
-                      <h2 className="font-bold text-ink">{t.title}</h2>
-                      <p className="text-xs text-muted">{t.area}</p>
-                    </div>
-                    <a
-                      href={directionsLink(t.lat!, t.lng!)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-primary btn-sm shrink-0"
-                    >
-                      Directions
-                    </a>
-                  </div>
-                  <SpotMap lat={t.lat!} lng={t.lng!} label={`Map for ${t.title}`} />
-                  <div className="flex items-center justify-between text-xs text-muted">
-                    <span className="font-mono">
-                      {t.lat!.toFixed(5)}, {t.lng!.toFixed(5)}
-                    </span>
-                    <a
-                      href={mapLink(t.lat!, t.lng!)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="link"
-                    >
-                      Open in OpenStreetMap
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="card rounded-2xl p-4 sm:p-5">
+          <WorkerTasksMap tasks={filteredTasks} />
         </div>
       ) : (
-        <ul className="grid gap-4 md:grid-cols-2">
-          {visibleTasks.map((task) => (
-            <li key={task.id}>
-              <TaskCard task={task} onStartTask={startTask} />
-            </li>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filteredTasks.map((task) => (
+            <TaskCard
+              key={task.id}
+              task={task}
+              compact={worker?.preferences.compactTaskCards}
+              onStartTask={(taskId) => void startTask(taskId)}
+            />
           ))}
-        </ul>
->>>>>>> main
+        </div>
       )}
     </div>
   );

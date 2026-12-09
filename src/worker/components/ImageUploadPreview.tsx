@@ -169,7 +169,9 @@ export function ImageUploadPreview({ images, onChange }: ImageUploadPreviewProps
 
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-ink">{img.name}</p>
-                  <p className="text-xs text-muted">{formatSize(img.size)}</p>
+                  <p className="text-xs text-muted">
+                    {img.size === undefined ? "Size unavailable" : formatSize(img.size)}
+                  </p>
                   <div className="mt-2 flex items-center gap-3 text-xs font-semibold">
                     <button
                       type="button"

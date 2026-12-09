@@ -1747,9 +1747,21 @@ export async function getWorkerDashboard(session: StaffSession): Promise<WorkerD
   const users = loadUsers();
   const me = users.find((u) => u.id === session.id || u.username === session.username);
   if (!me) return null;
+  const allReports = load();
+  const reportById = new Map(allReports.map((r) => [r.id, r]));
   const tasks = loadTasks()
     .filter((t) => t.assignedToId === me.id)
-    .map(computeTaskOverdue);
+    .map((t) => {
+      const linked = t.reportRef ? reportById.get(t.reportRef) : undefined;
+      if (!linked) return computeTaskOverdue(t);
+      return computeTaskOverdue({
+        ...t,
+        area: t.area || linked.area,
+        lat: t.lat ?? linked.lat,
+        lng: t.lng ?? linked.lng,
+        category: t.category ?? linked.category,
+      });
+    });
   const notifications = loadNotifications()
     .filter((n) => n.recipientId === me.id)
     .map(({ recipientId: _r, ...rest }) => rest);
@@ -2008,17 +2020,19 @@ export async function updateWorkerProfile(
   return publicUser(me);
 }
 
-export async function updateProviderProfile(
+async function updateStaffContactProfile(
   session: StaffSession,
+  allowedRole: "provider" | "admin",
+  auditAction: string,
   patch: { name?: string; phone?: string; email?: string; emergencyContact?: string }
 ): Promise<StaffUser | string> {
-  if (session.role !== "provider") return "Your role cannot do this.";
+  if (session.role !== allowedRole) return "Your role cannot do this.";
   await wait(120);
   const users = loadUsers();
   const me = users.find(
-    (u) => (u.id === session.id || u.username === session.username) && u.role === "provider"
+    (u) => (u.id === session.id || u.username === session.username) && u.role === allowedRole
   );
-  if (!me) return "Provider account not found.";
+  if (!me) return "Account not found.";
   if (patch.name !== undefined) {
     if (!patch.name.trim()) return "Enter your display name.";
     me.name = patch.name.trim();
@@ -2040,8 +2054,22 @@ export async function updateProviderProfile(
     email: me.email,
     emergencyContact: me.emergencyContact,
   });
-  recordMockAudit(session, "provider_profile_updated", "user", me.id);
+  recordMockAudit(session, auditAction, "user", me.id);
   return publicUser(me);
+}
+
+export async function updateProviderProfile(
+  session: StaffSession,
+  patch: { name?: string; phone?: string; email?: string; emergencyContact?: string }
+): Promise<StaffUser | string> {
+  return updateStaffContactProfile(session, "provider", "provider_profile_updated", patch);
+}
+
+export async function updateAdminProfile(
+  session: StaffSession,
+  patch: { name?: string; phone?: string; email?: string; emergencyContact?: string }
+): Promise<StaffUser | string> {
+  return updateStaffContactProfile(session, "admin", "admin_profile_updated", patch);
 }
 
 /* ---------------- Public issues page (mock) ---------------- */

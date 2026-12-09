@@ -153,12 +153,6 @@ function toAssignedTask(
         : meta?.progressPercent !== undefined
           ? meta.progressPercent
           : defaultProgress,
-<<<<<<< HEAD
-    area: task.organizationName || "Dilla City Service Area",
-    addressDetails: task.reportRef
-      ? `Linked to citizen report ${task.reportRef}`
-      : "Field dispatch assignment",
-=======
     area: task.area || task.organizationName || "Dilla City Service Area",
     addressDetails: task.reportRef
       ? `Linked to citizen report ${task.reportRef}`
@@ -166,7 +160,6 @@ function toAssignedTask(
     lat: task.lat,
     lng: task.lng,
     shift: task.shift,
->>>>>>> main
     assignedBy: task.assignedByName || "Service Provider",
     assignedAt: task.createdAt,
     dueDate: task.dueDate || new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(),
@@ -194,10 +187,6 @@ function toAssignedTask(
 
 export function WorkerDataProvider({ children }: { children: ReactNode }) {
   const { session, worker } = useWorkerAuth();
-<<<<<<< HEAD
-
-=======
->>>>>>> main
   const [dashboard, setDashboard] = useState<WorkerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [taskMetaMap, setTaskMetaMap] = useState<Record<string, StoredTaskMeta>>(() =>
@@ -216,13 +205,8 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
-<<<<<<< HEAD
-    const res = await getWorkerDashboard(session);
-    setDashboard(res);
-=======
     const result = await getWorkerDashboard(session);
     setDashboard(result);
->>>>>>> main
     setLoading(false);
   }, [session]);
 
@@ -231,20 +215,6 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
   }, [refreshData]);
 
   const persistTaskMeta = useCallback((next: Record<string, StoredTaskMeta>) => {
-<<<<<<< HEAD
-    setTaskMetaMap(next);
-    writeStorage(WORKER_STORAGE_KEYS.TASK_META, next);
-  }, []);
-
-  const persistReports = useCallback((next: WorkerCompletionReport[]) => {
-    setAllReports(next);
-    return writeStorage(WORKER_STORAGE_KEYS.REPORTS, next);
-  }, []);
-
-  const persistLocalNotifications = useCallback((next: WorkerNotificationItem[]) => {
-    setLocalNotifications(next);
-    writeStorage(WORKER_STORAGE_KEYS.NOTIFICATIONS, next);
-=======
     if (!writeStorage(WORKER_STORAGE_KEYS.TASK_META, next)) return false;
     setTaskMetaMap(next);
     return true;
@@ -260,55 +230,24 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
     if (!writeStorage(WORKER_STORAGE_KEYS.NOTIFICATIONS, next)) return false;
     setLocalNotifications(next);
     return true;
->>>>>>> main
   }, []);
 
   const tasks = useMemo<WorkerAssignedTask[]>(() => {
     if (!dashboard || !worker) return [];
-<<<<<<< HEAD
-    return dashboard.tasks.map((t) => toAssignedTask(t, taskMetaMap[t.id], worker.category));
-=======
     return dashboard.tasks.map((task) =>
       toAssignedTask(task, taskMetaMap[task.id], worker.category)
     );
->>>>>>> main
   }, [dashboard, taskMetaMap, worker]);
 
   const reports = useMemo<WorkerCompletionReport[]>(() => {
     if (!worker) return [];
     return [...allReports]
-<<<<<<< HEAD
-      .filter((r) => r.workerId === worker.id)
-=======
       .filter((report) => report.workerId === worker.id)
->>>>>>> main
       .sort((a, b) => +new Date(b.submittedAt) - +new Date(a.submittedAt));
   }, [allReports, worker]);
 
   const notifications = useMemo<WorkerNotificationItem[]>(() => {
     if (!worker) return [];
-<<<<<<< HEAD
-    const baseNotifs: WorkerNotificationItem[] = (dashboard?.notifications ?? []).map((n) => ({
-      id: n.id,
-      workerId: worker.id,
-      title: n.title,
-      message: n.message,
-      kind:
-        n.kind === "task_due"
-          ? "task_due"
-          : n.kind === "task_assigned"
-            ? "task_assigned"
-            : n.kind === "report_status"
-              ? "report_status"
-              : "system",
-      isRead: n.isRead,
-      createdAt: n.createdAt,
-      relatedTaskId: n.relatedTaskId ?? undefined,
-    }));
-
-    const workerLocal = localNotifications.filter((n) => n.workerId === worker.id);
-    return [...workerLocal, ...baseNotifs].sort(
-=======
     const baseNotifications: WorkerNotificationItem[] = (dashboard?.notifications ?? []).map((item) => ({
       id: item.id,
       workerId: worker.id,
@@ -328,33 +267,17 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
     }));
     const workerLocal = localNotifications.filter((item) => item.workerId === worker.id);
     return [...workerLocal, ...baseNotifications].sort(
->>>>>>> main
       (a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)
     );
   }, [dashboard, localNotifications, worker]);
 
   const unreadNotificationsCount = useMemo(
-<<<<<<< HEAD
-    () => notifications.filter((n) => !n.isRead).length,
-=======
     () => notifications.filter((item) => !item.isRead).length,
->>>>>>> main
     [notifications]
   );
 
   const stats = useMemo<WorkerPortalStats>(() => {
     const totalTasks = tasks.length;
-<<<<<<< HEAD
-    const pendingCount = tasks.filter((t) => t.status === "pending").length;
-    const inProgressCount = tasks.filter((t) => t.status === "in_progress").length;
-    const onHoldCount = tasks.filter((t) => t.status === "on_hold").length;
-    const completedCount = tasks.filter((t) => t.status === "completed").length;
-    const overdueCount = tasks.filter((t) =>
-      dashboard?.tasks.find((raw) => raw.id === t.id)?.isOverdue ??
-      isTaskOverdue(t.dueDate, t.status)
-    ).length;
-    const completionRate = totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 0;
-=======
     const pendingCount = tasks.filter((task) => task.status === "pending").length;
     const inProgressCount = tasks.filter((task) => task.status === "in_progress").length;
     const onHoldCount = tasks.filter((task) => task.status === "on_hold").length;
@@ -363,7 +286,6 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
       dashboard?.tasks.find((raw) => raw.id === task.id)?.isOverdue ??
       isTaskOverdue(task.dueDate, task.status)
     ).length;
->>>>>>> main
 
     return {
       totalTasks,
@@ -372,15 +294,6 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
       onHoldCount,
       completedCount,
       overdueCount,
-<<<<<<< HEAD
-      completionRate,
-      reportsSubmittedCount: reports.length,
-      reportsApprovedCount: reports.filter((r) => r.status === "approved").length,
-      reportsPendingReviewCount: reports.filter(
-        (r) => r.status === "submitted" || r.status === "under_review"
-      ).length,
-      reportsRevisionCount: reports.filter((r) => r.status === "revision_requested").length,
-=======
       completionRate: totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 0,
       reportsSubmittedCount: reports.length,
       reportsApprovedCount: reports.filter((report) => report.status === "approved").length,
@@ -388,45 +301,28 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
         (report) => report.status === "submitted" || report.status === "under_review"
       ).length,
       reportsRevisionCount: reports.filter((report) => report.status === "revision_requested").length,
->>>>>>> main
     };
   }, [dashboard, reports, tasks]);
 
   const getTaskById = useCallback(
-<<<<<<< HEAD
-    (taskId: string) => tasks.find((t) => t.id === taskId),
-=======
     (taskId: string) => tasks.find((task) => task.id === taskId),
->>>>>>> main
     [tasks]
   );
 
   const getReportById = useCallback(
-<<<<<<< HEAD
-    (reportId: string) => reports.find((r) => r.id === reportId),
-=======
     (reportId: string) => reports.find((report) => report.id === reportId),
->>>>>>> main
     [reports]
   );
 
   const updateTaskProgress = useCallback(
     async (input: UpdateTaskProgressInput): Promise<ActionResult<WorkerAssignedTask>> => {
       if (!session || !worker) return { ok: false, error: "Sign in to update tasks." };
-<<<<<<< HEAD
-      const existing = tasks.find((t) => t.id === input.taskId);
-=======
       const existing = tasks.find((task) => task.id === input.taskId);
->>>>>>> main
       if (!existing) return { ok: false, error: "Assigned task not found." };
 
       const nextStatus = input.status ?? existing.status;
       const backendStatus: WorkerTaskStatus =
         nextStatus === "on_hold" ? "in_progress" : nextStatus;
-<<<<<<< HEAD
-
-=======
->>>>>>> main
       const clampedProgress =
         input.progressPercent !== undefined
           ? Math.min(100, Math.max(0, Math.round(input.progressPercent)))
@@ -435,32 +331,17 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
             : existing.progressPercent;
 
       if (existing.status !== "completed" || nextStatus === "completed") {
-<<<<<<< HEAD
-        const res = await updateWorkerTaskStatus(
-=======
         const result = await updateWorkerTaskStatus(
->>>>>>> main
           session,
           existing.id,
           backendStatus,
           input.note?.trim() ?? ""
         );
-<<<<<<< HEAD
-        if (typeof res === "string") {
-          return { ok: false, error: res };
-        }
-=======
         if (typeof result === "string") return { ok: false, error: result };
->>>>>>> main
       }
 
       const now = new Date().toISOString();
       const trimmedNote = input.note?.trim();
-<<<<<<< HEAD
-      const newUpdate: TaskProgressUpdate[] = trimmedNote
-        ? [
-            {
-=======
       const newUpdates: TaskProgressUpdate[] = trimmedNote
         ? [{
             id: `upd-${Date.now()}`,
@@ -472,40 +353,10 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
           }]
         : nextStatus !== existing.status || clampedProgress !== existing.progressPercent
           ? [{
->>>>>>> main
               id: `upd-${Date.now()}`,
               timestamp: now,
               status: nextStatus,
               progressPercent: clampedProgress,
-<<<<<<< HEAD
-              note: trimmedNote,
-              authorName: worker.name,
-            },
-          ]
-        : nextStatus !== existing.status || clampedProgress !== existing.progressPercent
-          ? [
-              {
-                id: `upd-${Date.now()}`,
-                timestamp: now,
-                status: nextStatus,
-                progressPercent: clampedProgress,
-                note: `Status updated to ${nextStatus.replace("_", " ")} (${clampedProgress}%).`,
-                authorName: worker.name,
-              },
-            ]
-          : [];
-
-      const prevMeta = taskMetaMap[existing.id] ?? {};
-      const nextMeta: StoredTaskMeta = {
-        ...prevMeta,
-        status: nextStatus,
-        progressPercent: clampedProgress,
-        checklist: input.checklist ?? existing.checklist,
-        updates: [...existing.updates, ...newUpdate],
-      };
-
-      persistTaskMeta({ ...taskMetaMap, [existing.id]: nextMeta });
-=======
               note: `Status updated to ${nextStatus.replace("_", " ")} (${clampedProgress}%).`,
               authorName: worker.name,
             }]
@@ -522,7 +373,6 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
       if (!persistTaskMeta({ ...taskMetaMap, [existing.id]: nextMeta })) {
         return { ok: false, error: "Could not save task progress to browser storage." };
       }
->>>>>>> main
       await refreshData();
 
       return {
@@ -543,49 +393,29 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
   const toggleChecklistItem = useCallback(
     (taskId: string, itemId: string): ActionResult<WorkerAssignedTask> => {
       if (!worker) return { ok: false, error: "Sign in to update checklist items." };
-<<<<<<< HEAD
-      const existing = tasks.find((t) => t.id === taskId);
-=======
       const existing = tasks.find((task) => task.id === taskId);
->>>>>>> main
       if (!existing) return { ok: false, error: "Task not found." };
 
       const nextChecklist = existing.checklist.map((item) =>
         item.id === itemId ? { ...item, done: !item.done } : item
       );
-<<<<<<< HEAD
-      const doneCount = nextChecklist.filter((c) => c.done).length;
-=======
       const doneCount = nextChecklist.filter((item) => item.done).length;
->>>>>>> main
       const computedProgress =
         nextChecklist.length > 0
           ? Math.round((doneCount / nextChecklist.length) * 100)
           : existing.progressPercent;
-<<<<<<< HEAD
-
-      const prevMeta = taskMetaMap[taskId] ?? {};
-      const nextMeta: StoredTaskMeta = {
-        ...prevMeta,
-=======
       const previousMeta = taskMetaMap[taskId] ?? {};
       const nextMeta: StoredTaskMeta = {
         ...previousMeta,
->>>>>>> main
         status: existing.status === "pending" && doneCount > 0 ? "in_progress" : existing.status,
         progressPercent: existing.status === "completed" ? 100 : computedProgress,
         checklist: nextChecklist,
         updates: existing.updates,
       };
-<<<<<<< HEAD
-      persistTaskMeta({ ...taskMetaMap, [taskId]: nextMeta });
-
-=======
 
       if (!persistTaskMeta({ ...taskMetaMap, [taskId]: nextMeta })) {
         return { ok: false, error: "Could not save checklist to browser storage." };
       }
->>>>>>> main
       if (session && existing.status === "pending" && doneCount > 0) {
         void updateWorkerTaskStatus(session, taskId, "in_progress").then(() => refreshData());
       }
@@ -608,11 +438,7 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
       input: SubmitCompletionReportInput
     ): Promise<ActionResult<WorkerCompletionReport>> => {
       if (!session || !worker) return { ok: false, error: "Sign in to submit a completion report." };
-<<<<<<< HEAD
-      const task = tasks.find((t) => t.id === input.taskId);
-=======
       const task = tasks.find((item) => item.id === input.taskId);
->>>>>>> main
       if (!task) return { ok: false, error: "Select a valid assigned task." };
       if (input.summary.trim().length < 10) {
         return { ok: false, error: "Enter a work summary of at least 10 characters." };
@@ -623,11 +449,7 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
 
       const now = new Date().toISOString();
       const reportId = `RPT-${Math.floor(1000 + Math.random() * 9000)}`;
-<<<<<<< HEAD
-      const newReport: WorkerCompletionReport = {
-=======
       const report: WorkerCompletionReport = {
->>>>>>> main
         id: reportId,
         workerId: worker.id,
         taskId: task.id,
@@ -644,34 +466,6 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
         updatedAt: now,
         status: "submitted",
         images: input.images,
-<<<<<<< HEAD
-        statusHistory: [
-          {
-            id: `ev-${Date.now()}`,
-            status: "submitted",
-            timestamp: now,
-            actor: worker.name,
-            note: `Completion report submitted with ${input.images.length} photo(s).`,
-          },
-        ],
-      };
-
-      const saved = persistReports([newReport, ...allReports]);
-      if (!saved) {
-        return {
-          ok: false,
-          error: "Browser storage quota exceeded. Remove or resize large images and try again.",
-        };
-      }
-
-      if (input.markTaskCompleted !== false) {
-        await updateWorkerTaskStatus(session, task.id, "completed", input.summary.trim());
-        const prevMeta = taskMetaMap[task.id] ?? {};
-        persistTaskMeta({
-          ...taskMetaMap,
-          [task.id]: {
-            ...prevMeta,
-=======
         statusHistory: [{
           id: `ev-${Date.now()}`,
           status: "submitted",
@@ -692,7 +486,6 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
           ...taskMetaMap,
           [task.id]: {
             ...previousMeta,
->>>>>>> main
             status: "completed",
             progressPercent: 100,
             checklist: task.checklist.map((item) => ({ ...item, done: true })),
@@ -709,18 +502,11 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
             ],
           },
         });
-<<<<<<< HEAD
-        await refreshData();
-      }
-
-      const notif: WorkerNotificationItem = {
-=======
         if (!updated) return { ok: false, error: "Report was saved, but task progress could not be saved." };
         await refreshData();
       }
 
       const notification: WorkerNotificationItem = {
->>>>>>> main
         id: `NTF-LOC-${Date.now()}`,
         workerId: worker.id,
         title: `Completion report ${reportId} submitted`,
@@ -731,16 +517,10 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
         relatedTaskId: task.id,
         relatedReportId: reportId,
       };
-<<<<<<< HEAD
-      persistLocalNotifications([notif, ...localNotifications]);
-
-      return { ok: true, data: newReport };
-=======
       if (!persistLocalNotifications([notification, ...localNotifications])) {
         return { ok: false, error: "Report was saved, but its notification could not be stored." };
       }
       return { ok: true, data: report };
->>>>>>> main
     },
     [
       allReports,
@@ -760,11 +540,7 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
     (input: ResubmitReportInput): ActionResult<WorkerCompletionReport> => {
       if (!worker) return { ok: false, error: "Sign in to resubmit a report." };
       const existing = allReports.find(
-<<<<<<< HEAD
-        (r) => r.id === input.reportId && r.workerId === worker.id
-=======
         (report) => report.id === input.reportId && report.workerId === worker.id
->>>>>>> main
       );
       if (!existing) return { ok: false, error: "Report not found." };
       if (input.summary.trim().length < 10) {
@@ -792,26 +568,12 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
           },
         ],
       };
-<<<<<<< HEAD
-
-      const saved = persistReports(
-        allReports.map((r) => (r.id === updatedReport.id ? updatedReport : r))
-      );
-      if (!saved) {
-        return {
-          ok: false,
-          error: "Browser storage quota exceeded. Remove or resize large images and try again.",
-        };
-      }
-
-=======
       const saved = persistReports(
         allReports.map((report) => report.id === updatedReport.id ? updatedReport : report)
       );
       if (!saved) {
         return { ok: false, error: "Browser storage quota exceeded. Remove or resize large images and try again." };
       }
->>>>>>> main
       return { ok: true, data: updatedReport };
     },
     [allReports, persistReports, worker]
@@ -822,30 +584,14 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
       if (!session || !worker) return;
       if (notificationId.startsWith("NTF-LOC-")) {
         persistLocalNotifications(
-<<<<<<< HEAD
-          localNotifications.map((n) =>
-            n.id === notificationId && n.workerId === worker.id ? { ...n, isRead: true } : n
-=======
           localNotifications.map((item) =>
             item.id === notificationId && item.workerId === worker.id
               ? { ...item, isRead: true }
               : item
->>>>>>> main
           )
         );
         return;
       }
-<<<<<<< HEAD
-      setDashboard((prev) =>
-        prev
-          ? {
-              ...prev,
-              notifications: prev.notifications.map((n) =>
-                n.id === notificationId ? { ...n, isRead: true } : n
-              ),
-            }
-          : prev
-=======
       setDashboard((previous) =>
         previous
           ? {
@@ -855,7 +601,6 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
               ),
             }
           : previous
->>>>>>> main
       );
       await markWorkerNotificationRead(session, notificationId);
       await refreshData();
@@ -866,18 +611,6 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
   const markAllNotificationsRead = useCallback(async () => {
     if (!session || !worker) return;
     persistLocalNotifications(
-<<<<<<< HEAD
-      localNotifications.map((n) => (n.workerId === worker.id ? { ...n, isRead: true } : n))
-    );
-    setDashboard((prev) =>
-      prev
-        ? {
-            ...prev,
-            notifications: prev.notifications.map((n) => ({ ...n, isRead: true })),
-            unreadNotificationsCount: 0,
-          }
-        : prev
-=======
       localNotifications.map((item) =>
         item.workerId === worker.id ? { ...item, isRead: true } : item
       )
@@ -890,7 +623,6 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
             unreadNotificationsCount: 0,
           }
         : previous
->>>>>>> main
     );
     await markAllWorkerNotificationsRead(session);
     await refreshData();
@@ -899,11 +631,7 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
   const clearLocalNotifications = useCallback(() => {
     if (!worker) return;
     persistLocalNotifications(
-<<<<<<< HEAD
-      localNotifications.filter((n) => !(n.workerId === worker.id && n.isRead))
-=======
       localNotifications.filter((item) => !(item.workerId === worker.id && item.isRead))
->>>>>>> main
     );
   }, [localNotifications, persistLocalNotifications, worker]);
 
@@ -952,17 +680,9 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
 }
 
 export function useWorkerData(): WorkerDataContextValue {
-<<<<<<< HEAD
-  const ctx = useContext(WorkerDataContext);
-  if (!ctx) {
-    throw new Error("useWorkerData must be used inside WorkerDataProvider.");
-  }
-  return ctx;
-=======
   const context = useContext(WorkerDataContext);
   if (!context) {
     throw new Error("useWorkerData must be used inside WorkerDataProvider.");
   }
   return context;
->>>>>>> main
 }

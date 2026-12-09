@@ -86,19 +86,37 @@ export default function StaffLogin({
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
-      <div className="hidden flex-col justify-between bg-civic p-12 text-white lg:flex">
+      <div className="card-dark hidden flex-col justify-between p-12 text-white lg:flex">
         <div className="flex items-center gap-3">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-white">
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-white shadow-sm">
             <Logo className="h-8 w-8" />
           </span>
           <span className="text-xl font-bold tracking-tight">CivicShield</span>
         </div>
         <div>
-          <h1 className="max-w-md text-4xl font-bold leading-tight tracking-tight">{t("Staff portal")}</h1>
+          <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white/90">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300" />
+            Unified Operations Portal
+          </span>
+          <h1 className="mt-4 max-w-md text-4xl font-bold leading-tight tracking-tight">{t("Staff portal")}</h1>
           <p className="mt-4 max-w-md text-lg text-white/85">
             {t("For city administrators and service-provider teams working on reports from the people of Dilla.")}
           </p>
-          <ul className="mt-8 grid max-w-md gap-4">
+          <div className="mt-6 grid max-w-md grid-cols-3 gap-2 text-xs">
+            <div className="rounded-xl bg-white/10 p-3 backdrop-blur-sm">
+              <p className="font-bold">Admin</p>
+              <p className="mt-0.5 text-white/75">Oversight &amp; review</p>
+            </div>
+            <div className="rounded-xl bg-white/10 p-3 backdrop-blur-sm">
+              <p className="font-bold">Provider</p>
+              <p className="mt-0.5 text-white/75">Shifts &amp; dispatch</p>
+            </div>
+            <div className="rounded-xl bg-white/10 p-3 backdrop-blur-sm">
+              <p className="font-bold">Worker</p>
+              <p className="mt-0.5 text-white/75">Map &amp; field work</p>
+            </div>
+          </div>
+          <ul className="mt-6 grid max-w-md gap-3.5">
             {POINTS.map((p) => (
               <li key={p} className="flex items-start gap-3">
                 <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white/15">
@@ -133,7 +151,7 @@ export default function StaffLogin({
           )}
 
           {!forgotOpen ? (
-            <form onSubmit={submit} noValidate className="card mt-4 p-8">
+            <form onSubmit={submit} noValidate className="card animate-enter mt-4 p-8 shadow-md">
               <h2 className="text-2xl font-bold tracking-tight">{t("Staff sign in")}</h2>
               <p className="mt-1 text-sm text-muted">
                 {t("Use the account given to you by the city administration.")}

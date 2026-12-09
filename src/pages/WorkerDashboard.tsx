@@ -12,7 +12,7 @@ import {
 import { Icon } from "../components/icons";
 import StatCard from "../components/StatCard";
 import { Alert, PageHeader, ToastList, ToastMessage } from "../components/ui";
-import { directionsLink, mapLink } from "../mapLinks";
+import { areaMapSearchLink, directionsLink, googleMapsDirectionsLink, mapLink } from "../mapLinks";
 import type { WorkerDashboardData, WorkerDutyStatus, WorkerTask, WorkerTaskStatus } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useTranslation } from "react-i18next";
@@ -182,8 +182,12 @@ export default function WorkerDashboard() {
     return true;
   });
 
+  const completionPct =
+    data.stats.assigned > 0 ? Math.round((data.stats.completed / data.stats.assigned) * 100) : 0;
+  const isLiveDuty = currentDuty === "on_duty" || currentDuty === "in_field";
+
   return (
-    <div>
+    <div className="animate-enter">
       <PageHeader
         title={t("Welcome, {{name}}", { name: data.profile.name })}
         subtitle={t("{{position}} · {{organization}}", {
@@ -191,7 +195,10 @@ export default function WorkerDashboard() {
           organization: data.profile.organizationName || session.organizationName || "",
         })}
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+            <Link to="/staff/worker/map" className="btn btn-secondary btn-sm">
+              Work map
+            </Link>
             <Link to="/staff/worker/tasks" className="btn btn-secondary btn-sm">
               {t("Assigned tasks")}
             </Link>
@@ -214,42 +221,66 @@ export default function WorkerDashboard() {
       )}
 
       {/* Mobile-friendly Shift, Kebele & Duty Status Bar */}
-      <section className="card mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4">
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <AvailabilityBadge availability={currentDuty} />
-          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
-            <Icon name="clock" className="h-4 w-4 text-civic" />
-            {currentShift}
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
-            <Icon name="pin" className="h-4 w-4 text-civic" />
-            {currentKebele}
-          </span>
+      <section className="card mb-6 space-y-3 rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="inline-flex items-center gap-2">
+              {isLiveDuty && (
+                <span aria-hidden className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
+              )}
+              <AvailabilityBadge availability={currentDuty} />
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+              <Icon name="clock" className="h-4 w-4 text-civic" />
+              {currentShift}
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+              <Icon name="pin" className="h-4 w-4 text-civic" />
+              {currentKebele}
+            </span>
+          </div>
+
+          <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center" role="group" aria-label="Duty status">
+            {(
+              [
+                ["on_duty", "On Duty"],
+                ["in_field", "In Field"],
+                ["on_break", "On Break"],
+                ["off_duty", "Off Duty"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => void handleDutyChange(key)}
+                className={`min-h-10 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
+                  currentDuty === key
+                    ? "bg-civic text-white shadow-sm"
+                    : "border border-line bg-paper text-ink hover:bg-civic-soft"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Duty status">
-          {(
-            [
-              ["on_duty", "On Duty"],
-              ["in_field", "In Field"],
-              ["on_break", "On Break"],
-              ["off_duty", "Off Duty"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => void handleDutyChange(key)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                currentDuty === key
-                  ? "bg-civic text-white"
-                  : "border border-line bg-paper text-ink hover:bg-civic-soft"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {data.stats.assigned > 0 && (
+          <div className="border-t border-line/70 pt-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-muted">Field completion progress</span>
+              <span className="font-semibold text-ink">
+                {data.stats.completed}/{data.stats.assigned} tasks ({completionPct}%)
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-paper">
+              <div
+                className="h-full rounded-full bg-civic transition-all duration-500"
+                style={{ width: `${completionPct}%` }}
+              />
+            </div>
+          </div>
+        )}
       </section>
 
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
@@ -294,8 +325,8 @@ export default function WorkerDashboard() {
                 {t("Update task progress as you work on field assignments.")}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+              <div className="relative w-full sm:w-auto">
                 <label htmlFor="worker-task-search" className="sr-only">
                   {t("Search tasks")}
                 </label>
@@ -309,14 +340,14 @@ export default function WorkerDashboard() {
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder={t("Search tasks")}
-                  className="rounded-full border border-line bg-surface py-2 pl-9 pr-4 text-sm focus:border-civic"
+                  className="w-full rounded-full border border-line bg-surface py-2 pl-9 pr-4 text-sm focus:border-civic sm:w-52"
                 />
               </div>
               <select
                 aria-label={t("Filter tasks")}
                 value={filter}
                 onChange={(e) => setFilter(e.target.value as TaskFilter)}
-                className="rounded-full border border-line bg-surface px-4 py-2 text-sm font-medium focus:border-civic"
+                className="w-full rounded-full border border-line bg-surface px-4 py-2 text-sm font-medium focus:border-civic sm:w-auto"
               >
                 <option value="all">{t("All tasks")}</option>
                 <option value="pending">{t("Pending")}</option>
@@ -369,7 +400,7 @@ export default function WorkerDashboard() {
                         {task.completedAt && (
                           <span>{t("Completed")}: {new Date(task.completedAt).toLocaleDateString()}</span>
                         )}
-                        {task.lat !== undefined && task.lng !== undefined && (
+                        {task.lat !== undefined && task.lng !== undefined ? (
                           <>
                             <a
                               href={mapLink(task.lat, task.lng)}
@@ -385,13 +416,32 @@ export default function WorkerDashboard() {
                               rel="noopener noreferrer"
                               className="link font-semibold"
                             >
-                              Directions
+                              OSM route
+                            </a>
+                            <a
+                              href={googleMapsDirectionsLink(task.lat, task.lng)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="link font-semibold"
+                            >
+                              Go to map
                             </a>
                           </>
+                        ) : (
+                          task.area && (
+                            <a
+                              href={areaMapSearchLink(task.area)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="link font-semibold"
+                            >
+                              Go to map
+                            </a>
+                          )
                         )}
                       </div>
 
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                         <Link to={`/staff/worker/tasks/${task.id}`} className="btn btn-ghost btn-sm">
                           {t("View details")}
                         </Link>

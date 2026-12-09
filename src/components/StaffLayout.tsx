@@ -30,6 +30,7 @@ const ITEMS: NavItem[] = [
   { to: "/staff/workers", label: "Worker monitoring", icon: "briefcase", roles: ["admin"] },
   { to: "/staff/organizations", label: "Organizations", icon: "building", roles: ["admin"] },
   { to: "/staff/users", label: "Staff accounts", icon: "users", roles: ["admin"] },
+  { to: "/staff/profile", label: "Profile", icon: "user", roles: ["admin"] },
   { to: "/staff/provider/workers", label: "Workers", icon: "users", roles: ["provider"] },
   { to: "/staff/provider/tasks", label: "Task assignments", icon: "briefcase", roles: ["provider"] },
   { to: "/staff/provider/worker-reports", label: "Worker reports", icon: "checkCircle", roles: ["provider"] },
@@ -38,6 +39,7 @@ const ITEMS: NavItem[] = [
   { to: "/staff/provider/profile", label: "Profile", icon: "user", roles: ["provider"] },
   { to: "/staff/worker", label: "My dashboard", icon: "briefcase", roles: ["worker"] },
   { to: "/staff/worker/tasks", label: "Assigned tasks", icon: "clipboard", roles: ["worker"] },
+  { to: "/staff/worker/map", label: "Work map", icon: "pin", roles: ["worker"] },
   { to: "/staff/worker/submit-report", label: "Submit report", icon: "camera", roles: ["worker"] },
   { to: "/staff/worker/reports", label: "Report history", icon: "checkCircle", roles: ["worker"] },
   { to: "/staff/worker/notifications", label: "Notifications", icon: "bell", roles: ["worker"] },
@@ -216,11 +218,8 @@ export default function StaffLayout() {
                     item(
                       isActive ||
                         (i.to === "/staff" && pathname.startsWith("/staff/report/")) ||
-<<<<<<< HEAD
-=======
                         (i.to === "/staff/provider/worker-reports" &&
                           pathname.startsWith("/staff/provider/worker-reports/")) ||
->>>>>>> main
                         (i.to === "/staff/worker/tasks" && pathname.startsWith("/staff/worker/tasks/")) ||
                         (i.to === "/staff/worker/reports" && pathname.startsWith("/staff/worker/reports/")) ||
                         (i.to === "/staff/worker/submit-report" &&
@@ -268,8 +267,8 @@ export default function StaffLayout() {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col bg-panel">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 bg-panel/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden bg-panel">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line/70 bg-panel/95 px-3 backdrop-blur-md sm:gap-3 sm:px-6 lg:px-8">
           <button
             type="button"
             className="btn btn-ghost btn-sm md:hidden"
@@ -379,18 +378,29 @@ export default function StaffLayout() {
               )}
             </div>
 
-            <div className="flex items-center gap-3 pr-1">
-              <span
-                aria-hidden
-                className="grid h-10 w-10 place-items-center rounded-full bg-civic text-sm font-bold text-white"
-              >
-                {session.name.trim().charAt(0).toUpperCase()}
+            <Link
+              to={
+                session.role === "admin"
+                  ? "/staff/profile"
+                  : session.role === "provider"
+                    ? "/staff/provider/profile"
+                    : "/staff/worker/profile"
+              }
+              aria-label={t("Profile")}
+              className="flex items-center gap-3 rounded-full pr-1 transition-opacity hover:opacity-85"
+            >
+              <span className="relative grid h-10 w-10 place-items-center rounded-full bg-civic text-sm font-bold text-white shadow-sm">
+                <span aria-hidden>{session.name.trim().charAt(0).toUpperCase()}</span>
+                <span
+                  aria-hidden
+                  className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-panel"
+                />
               </span>
               <span className="hidden text-left leading-tight lg:block">
                 <span className="block text-sm font-semibold">{session.name}</span>
                 {session.name !== roleLabel && <span className="block text-xs text-muted">{roleLabel}</span>}
               </span>
-            </div>
+            </Link>
           </div>
         </header>
 
@@ -406,9 +416,9 @@ export default function StaffLayout() {
             {[
               { to: "/staff/worker", label: "Home", icon: "briefcase" as const, end: true },
               { to: "/staff/worker/tasks", label: "Tasks", icon: "clipboard" as const },
+              { to: "/staff/worker/map", label: "Map", icon: "pin" as const },
               { to: "/staff/worker/submit-report", label: "Report", icon: "camera" as const },
               { to: "/staff/worker/notifications", label: "Alerts", icon: "bell" as const },
-              { to: "/staff/worker/profile", label: "Profile", icon: "user" as const },
             ].map((item) => (
               <NavLink
                 key={item.to}

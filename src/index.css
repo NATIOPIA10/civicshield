@@ -41,6 +41,17 @@ html[data-theme="dark"] {
   --color-civic-light: #75b79f;
 }
 
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 html { scroll-behavior: smooth; }
 body {
   background: var(--color-paper);
@@ -56,22 +67,24 @@ body {
 
 /* Shared building blocks, so every screen looks and behaves the same. */
 @layer components {
-  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 py-2 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 py-2 text-base font-semibold transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100; }
   .btn-sm { @apply min-h-9 px-3.5 py-1.5 text-sm; }
   .btn-lg { @apply min-h-12 px-7 text-lg; }
-  .btn-primary { @apply bg-civic text-white hover:bg-civic-dark; }
+  .btn-primary { @apply bg-civic text-white shadow-sm hover:bg-civic-dark hover:shadow; }
   .btn-secondary { @apply border-2 border-civic bg-surface text-civic hover:bg-civic hover:text-white; }
   .btn-ghost { @apply text-civic hover:bg-civic-soft; }
   .btn-danger { @apply border-2 border-alert bg-surface text-alert hover:bg-alert hover:text-white; }
-  .input { @apply w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-base shadow-sm focus:border-civic; }
-  .card { @apply rounded-xl border border-line bg-surface shadow-sm; }
-  .link { @apply font-medium text-civic underline underline-offset-2 hover:text-civic-dark; }
+  .input { @apply w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-base shadow-sm transition-colors focus:border-civic; }
+  .card { @apply rounded-xl border border-line bg-surface shadow-sm transition-shadow duration-200; }
+  .card-interactive { @apply rounded-2xl border border-line bg-surface shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-civic/45 hover:shadow-md; }
+  .link { @apply font-medium text-civic underline underline-offset-2 transition-colors hover:text-civic-dark; }
   .pill { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold; }
+  .animate-enter { animation: fadeSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 
   /* Dashboard accents: a bright green highlight card, a dark patterned card, and hatching for "not yet". */
   .card-hero {
     background:
-      radial-gradient(120% 90% at 85% 0%, rgb(255 255 255 / 0.16), transparent 55%),
+      radial-gradient(120% 90% at 85% 0%, rgb(255 255 255 / 0.18), transparent 55%),
       linear-gradient(135deg, #14806a 0%, #0a4d3f 100%);
   }
   .card-dark {

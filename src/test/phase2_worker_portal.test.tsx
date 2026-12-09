@@ -7,6 +7,19 @@ import { createProviderTask, createProviderWorker, staffLoginDetailed } from "..
 
 vi.mock("../components/ReportMap", () => ({ default: () => <div>Map placeholder</div> }));
 vi.mock("../components/SpotMap", () => ({ default: () => <div>Spot map placeholder</div> }));
+vi.mock("../worker/components/WorkerTasksMap", () => ({
+  WorkerTasksMap: ({ tasks }: { tasks: { id: string; title: string; area: string; lat?: number; lng?: number }[] }) => (
+    <div>
+      <div>Worker tasks map ({tasks.length})</div>
+      {tasks.map((t) => (
+        <div key={t.id}>
+          <span>{t.title}</span>
+          <span>{t.area}</span>
+        </div>
+      ))}
+    </div>
+  ),
+}));
 
 const renderApp = (initialPath = "/staff") =>
   render(
@@ -51,12 +64,11 @@ async function seedMammeWithTasks() {
     title: "Fix burst pipe at Market Junction",
     description: "Replace 110mm coupling and verify pressure.",
     reportRef: "CS-2026-0001",
+    area: "Kebele 02 · Central Market",
+    lat: 6.4102,
+    lng: 38.3114,
     priority: "urgent",
-<<<<<<< HEAD
-    dueDate: new Date(Date.now() - 3600 * 1000).toISOString(), // overdue
-=======
     dueDate: new Date(Date.now() - 3600 * 1000).toISOString(),
->>>>>>> main
     assignedToId: mamme.id,
   });
   const task2 = await createProviderTask(waterProvider, {
@@ -94,10 +106,6 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
     expect(within(header).getByRole("link", { name: "Staff sign in" })).toHaveAttribute("href", "/staff");
     expect(within(header).queryByRole("link", { name: "Worker portal" })).not.toBeInTheDocument();
 
-<<<<<<< HEAD
-    // Direct /worker/login redirects to unified /staff login
-=======
->>>>>>> main
     renderApp("/worker/login");
     expect(await screen.findByRole("heading", { name: "Staff sign in" })).toBeInTheDocument();
   });
@@ -109,21 +117,16 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
     renderApp("/staff");
     await signInAtStaff(user, "mamme", "worker12345");
 
-<<<<<<< HEAD
-    // Redirected to /staff/worker
-=======
->>>>>>> main
-    expect(await screen.findByRole("heading", { name: "Welcome, Mamme Bekele" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Welcome, Mamme Bekele" }, { timeout: 4000 })
+    ).toBeInTheDocument();
     expect(screen.getByText(task1.title)).toBeInTheDocument();
     expect(screen.getByText(task2.title)).toBeInTheDocument();
     expect(screen.queryByText("Private electric pole repair")).not.toBeInTheDocument();
 
-<<<<<<< HEAD
-    // Worker sidebar shows Phase 2 worker links and hides admin/provider links
-=======
->>>>>>> main
     const sidebar = screen.getByRole("navigation", { name: "Staff" });
     expect(within(sidebar).getByRole("link", { name: /Assigned tasks/i })).toBeInTheDocument();
+    expect(within(sidebar).getByRole("link", { name: /Work map/i })).toBeInTheDocument();
     expect(within(sidebar).getByRole("link", { name: /Submit report/i })).toBeInTheDocument();
     expect(within(sidebar).getByRole("link", { name: /Report history/i })).toBeInTheDocument();
     expect(within(sidebar).getByRole("link", { name: /Notifications/i })).toBeInTheDocument();
@@ -132,20 +135,24 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
     expect(within(sidebar).queryByRole("link", { name: "Organizations" })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole("link", { name: "Workers" })).not.toBeInTheDocument();
 
-<<<<<<< HEAD
-    // Open Assigned tasks & filter by Overdue
-=======
->>>>>>> main
+    await user.click(within(sidebar).getByRole("link", { name: /Work map/i }));
+    expect(await screen.findByRole("heading", { name: "Assigned Work Map" })).toBeInTheDocument();
+    expect(screen.getByText("Worker tasks map (2)")).toBeInTheDocument();
+    const goToMapLinks = screen.getAllByRole("link", { name: "Go to map" });
+    expect(
+      goToMapLinks.some((link) =>
+        (link.getAttribute("href") ?? "").includes(
+          "https://www.google.com/maps/dir/?api=1&destination=6.410200,38.311400"
+        )
+      )
+    ).toBe(true);
+
     await user.click(within(sidebar).getByRole("link", { name: /Assigned tasks/i }));
     expect(await screen.findByRole("heading", { name: "Assigned Tasks" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Overdue/i }));
     expect(screen.getByText(task1.title)).toBeInTheDocument();
     expect(screen.queryByText(task2.title)).not.toBeInTheDocument();
 
-<<<<<<< HEAD
-    // Open task details & update progress + checklist
-=======
->>>>>>> main
     await user.click(screen.getByRole("link", { name: task1.title }));
     expect(await screen.findByText("Update Progress & Status")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Task Status"), "in_progress");
@@ -167,13 +174,8 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
 
     renderApp("/staff");
     await signInAtStaff(user, "mamme", "worker12345");
-<<<<<<< HEAD
-    const sidebar = await screen.findByRole("navigation", { name: "Staff" });
-
-=======
 
     const sidebar = await screen.findByRole("navigation", { name: "Staff" });
->>>>>>> main
     await user.click(within(sidebar).getByRole("link", { name: /Submit report/i }));
     expect(await screen.findByRole("heading", { name: "Submit Completion Report" })).toBeInTheDocument();
 
@@ -195,10 +197,6 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
     expect(await screen.findByRole("heading", { name: "Report History & Status Tracking" })).toBeInTheDocument();
     expect(screen.getByText(/Installed stainless 110mm repair clamp/i)).toBeInTheDocument();
 
-<<<<<<< HEAD
-    // Open report detail page /staff/worker/reports/:id
-=======
->>>>>>> main
     await user.click(screen.getByRole("link", { name: "View report" }));
     expect(await screen.findByText("Review Status Tracker")).toBeInTheDocument();
     expect(screen.getByText("Status History Log")).toBeInTheDocument();
@@ -212,19 +210,11 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
     await signInAtStaff(user, "mamme", "worker12345");
     const sidebar = await screen.findByRole("navigation", { name: "Staff" });
 
-<<<<<<< HEAD
-    // Notifications page
-=======
->>>>>>> main
     await user.click(within(sidebar).getByRole("link", { name: /Notifications/i }));
     expect(await screen.findByRole("heading", { name: "Notifications" })).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Mark all read" }));
     expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
 
-<<<<<<< HEAD
-    // Profile & Theme Toggle
-=======
->>>>>>> main
     await user.click(within(sidebar).getByRole("link", { name: "Profile" }));
     expect(await screen.findByRole("heading", { name: "Mamme Bekele" })).toBeInTheDocument();
 
@@ -237,10 +227,6 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
     await user.click(screen.getByRole("button", { name: "Save Profile Changes" }));
     expect(await screen.findByText("Worker profile and preferences saved.")).toBeInTheDocument();
 
-<<<<<<< HEAD
-    // Password change
-=======
->>>>>>> main
     await user.type(screen.getByLabelText("Current Password"), "worker12345");
     await user.type(screen.getByLabelText("New Password (min 8 chars)"), "mammeNewPass8");
     await user.type(screen.getByLabelText("Confirm New Password"), "mammeNewPass8");

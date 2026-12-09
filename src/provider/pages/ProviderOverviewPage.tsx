@@ -49,6 +49,9 @@ export function ProviderOverviewPage() {
   const [notifications, setNotifications] = useState<ProviderNotificationItem[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
+  const [teamQuery, setTeamQuery] = useState("");
+  const [teamDutyFilter, setTeamDutyFilter] = useState<"all" | "active_duty" | "break_off">("all");
+
   // Quick Shift & Kebele modal
   const [editingWorker, setEditingWorker] = useState<WorkerWithStats | null>(null);
   const [shiftInput, setShiftInput] = useState("");
@@ -121,6 +124,26 @@ export function ProviderOverviewPage() {
   const closedReports = reports.filter((r) => r.status === "closed").length;
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
 
+  const inProgressTasks = tasks.filter((t) => t.status === "in_progress").length;
+  const completedTasks = tasks.filter((t) => t.status === "completed").length;
+  const reportResolutionPct =
+    reports.length > 0 ? Math.round(((closedReports + submittedToAdmin) / reports.length) * 100) : 0;
+  const taskCompletionPct =
+    tasks.length > 0 ? Math.round((completedTasks / tasks.length) * 100) : 0;
+
+  const filteredWorkers = workers.filter((w) => {
+    const duty = w.availability ?? "on_duty";
+    if (teamDutyFilter === "active_duty" && duty !== "on_duty" && duty !== "in_field") return false;
+    if (teamDutyFilter === "break_off" && duty !== "on_break" && duty !== "off_duty") return false;
+    if (teamQuery.trim()) {
+      const needle = teamQuery.trim().toLowerCase();
+      return [w.name, w.username, w.kebele ?? "", w.shift ?? "", w.position ?? ""].some((v) =>
+        v.toLowerCase().includes(needle)
+      );
+    }
+    return true;
+  });
+
   const openShiftEditor = (w: WorkerWithStats) => {
     setEditingWorker(w);
     setShiftInput(w.shift || SHIFT_PRESETS[1]);
@@ -148,7 +171,7 @@ export function ProviderOverviewPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="animate-enter space-y-6">
       <PageHeader
         title={`Provider Overview · ${session.organizationName || session.name}`}
         subtitle="Monitor live worker duty status, assign shifts and kebeles, dispatch tasks from citizen reports, review worker evidence, and report completed work to Admin."
@@ -222,6 +245,67 @@ export function ProviderOverviewPage() {
         />
       </dl>
 
+      {/* Live Dispatch & Operations Pipeline */}
+      <section className="card-hero rounded-2xl p-6 text-white">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/80">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300" />
+              Live Dispatch Pipeline
+            </p>
+            <h2 className="mt-1 text-xl font-bold tracking-tight">
+              Citizen Issue Resolution &amp; Field Progress
+            </h2>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs font-semibold">
+            <span className="rounded-full bg-white/15 px-3 py-1 backdrop-blur-sm">
+              {citizenToWork.length} Active Reports
+            </span>
+            <span className="rounded-full bg-white/15 px-3 py-1 backdrop-blur-sm">
+              {inProgressTasks} Tasks In Field
+            </span>
+            <span className="rounded-full bg-white/15 px-3 py-1 backdrop-blur-sm">
+              {pendingReviewReports.length} Evidence Ready
+            </span>
+            <span className="rounded-full bg-white/15 px-3 py-1 backdrop-blur-sm">
+              {submittedToAdmin} With Admin
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          <div className="rounded-xl bg-black/15 p-4">
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span className="text-white/85">Field Task Completion</span>
+              <span>
+                {completedTasks}/{tasks.length} ({taskCompletionPct}%)
+              </span>
+            </div>
+            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/20">
+              <div
+                className="h-full rounded-full bg-emerald-300 transition-all duration-500"
+                style={{ width: `${taskCompletionPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-black/15 p-4">
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span className="text-white/85">Citizen Reports Handled / Submitted</span>
+              <span>
+                {closedReports + submittedToAdmin}/{reports.length} ({reportResolutionPct}%)
+              </span>
+            </div>
+            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/20">
+              <div
+                className="h-full rounded-full bg-white transition-all duration-500"
+                style={{ width: `${reportResolutionPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Live Worker Duty, Shift & Kebele Roster */}
       <section className="card overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3 p-5">
@@ -233,9 +317,41 @@ export function ProviderOverviewPage() {
               See who is On Duty, In Field, On Break, or Off Duty and assign their shift and kebele/place.
             </p>
           </div>
-          <Link to="/staff/provider/workers" className="link text-xs font-semibold">
-            Manage all workers ({workers.length})
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-full border border-line bg-paper p-0.5 text-xs">
+              {(
+                [
+                  ["all", `All (${workers.length})`],
+                  ["active_duty", `On Duty (${onDutyCount})`],
+                  ["break_off", "Break / Off"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTeamDutyFilter(key)}
+                  className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                    teamDutyFilter === key
+                      ? "bg-civic text-white"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="search"
+              value={teamQuery}
+              onChange={(e) => setTeamQuery(e.target.value)}
+              placeholder="Filter worker or kebele..."
+              aria-label="Filter workers or kebele"
+              className="input h-9 w-full py-1.5 text-xs sm:w-48"
+            />
+            <Link to="/staff/provider/workers" className="link text-xs font-semibold">
+              Manage all workers ({workers.length})
+            </Link>
+          </div>
         </div>
 
         {workers.length === 0 ? (
@@ -247,7 +363,7 @@ export function ProviderOverviewPage() {
           </div>
         ) : (
           <div className="overflow-x-auto border-t border-line">
-            <table className="w-full text-left text-sm">
+            <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="bg-paper text-muted">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Worker</th>
@@ -259,11 +375,14 @@ export function ProviderOverviewPage() {
                 </tr>
               </thead>
               <tbody>
-                {workers.map((w) => {
+                {filteredWorkers.map((w) => {
                   const duty = w.availability ?? "on_duty";
                   const activeLoad = w.pendingTasksCount + w.inProgressTasksCount;
+                  const totalAssigned = activeLoad + w.completedTasksCount;
+                  const workerPct =
+                    totalAssigned > 0 ? Math.round((w.completedTasksCount / totalAssigned) * 100) : 0;
                   return (
-                    <tr key={w.id} className="border-t border-line hover:bg-paper">
+                    <tr key={w.id} className="border-t border-line transition-colors hover:bg-paper">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-ink">{w.name}</p>
                         <p className="font-mono text-xs text-muted">
@@ -291,12 +410,25 @@ export function ProviderOverviewPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        <span className="font-semibold">{activeLoad} active</span>
-                        {w.overdueTasksCount > 0 && (
-                          <span className="ml-2 font-semibold text-alert">
-                            ({w.overdueTasksCount} overdue)
-                          </span>
-                        )}
+                        <div className="min-w-28">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold">{activeLoad} active</span>
+                            <span className="text-muted">{w.completedTasksCount} done</span>
+                          </div>
+                          {totalAssigned > 0 && (
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-paper">
+                              <div
+                                className="h-full rounded-full bg-civic transition-all duration-300"
+                                style={{ width: `${workerPct}%` }}
+                              />
+                            </div>
+                          )}
+                          {w.overdueTasksCount > 0 && (
+                            <span className="mt-1 inline-block font-semibold text-alert">
+                              ({w.overdueTasksCount} overdue)
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-2">

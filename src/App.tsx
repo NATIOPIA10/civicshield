@@ -4,6 +4,7 @@ import PublicLayout, { Contained } from "./components/PublicLayout";
 import StaffLayout from "./components/StaffLayout";
 import AdminWorkersPage from "./pages/AdminWorkersPage";
 import Dashboard from "./pages/Dashboard";
+import AdminProfilePage from "./pages/AdminProfilePage";
 import Home from "./pages/Home";
 import OrganizationsPage from "./pages/OrganizationsPage";
 import ProviderWorkersPage from "./pages/ProviderWorkersPage";
@@ -22,6 +23,7 @@ import { ProviderTasksPage } from "./provider/pages/ProviderTasksPage";
 import { ProviderWorkerReportDetailPage } from "./provider/pages/ProviderWorkerReportDetailPage";
 import { ProviderWorkerReportsPage } from "./provider/pages/ProviderWorkerReportsPage";
 import { WorkerDashboardPage } from "./worker/pages/WorkerDashboardPage";
+import { WorkerMapPage } from "./worker/pages/WorkerMapPage";
 import { WorkerNotificationsPage } from "./worker/pages/WorkerNotificationsPage";
 import { WorkerProfilePage } from "./worker/pages/WorkerProfilePage";
 import { WorkerReportDetailPage } from "./worker/pages/WorkerReportDetailPage";
@@ -55,6 +57,7 @@ export default function App() {
         <Route path="workers" element={<AdminWorkersPage />} />
         <Route path="organizations" element={<OrganizationsPage />} />
         <Route path="users" element={<UsersPage />} />
+        <Route path="profile" element={<AdminProfilePage />} />
         <Route path="provider/workers" element={<ProviderWorkersPage />} />
         <Route path="provider/overview" element={<ProviderOverviewPage />} />
         <Route path="provider/tasks" element={<ProviderTasksPage />} />
@@ -68,6 +71,7 @@ export default function App() {
           <Route path="dashboard" element={<WorkerDashboardPage />} />
           <Route path="tasks" element={<WorkerTasksPage />} />
           <Route path="tasks/:id" element={<WorkerTaskDetailPage />} />
+          <Route path="map" element={<WorkerMapPage />} />
           <Route path="submit-report" element={<WorkerSubmitReportPage />} />
           <Route path="submit-report/:taskId" element={<WorkerSubmitReportPage />} />
           <Route path="reports" element={<WorkerReportsPage />} />
