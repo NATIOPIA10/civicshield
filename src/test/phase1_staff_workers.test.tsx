@@ -12,6 +12,11 @@ import {
 
 vi.mock("../components/ReportMap", () => ({ default: () => <div>Map placeholder</div> }));
 vi.mock("../components/SpotMap", () => ({ default: () => <div>Spot map placeholder</div> }));
+vi.mock("../worker/components/WorkerTasksMap", () => ({
+  WorkerTasksMap: ({ tasks }: { tasks: { id: string }[] }) => (
+    <div>Worker tasks map ({tasks.length})</div>
+  ),
+}));
 
 const open = (path: string) =>
   render(

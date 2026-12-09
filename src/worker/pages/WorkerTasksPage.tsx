@@ -406,7 +406,11 @@ export function WorkerTasksPage() {
         </div>
       ) : viewMode === "map" ? (
         <div className="card rounded-2xl p-4 sm:p-5">
-          <WorkerTasksMap tasks={filteredTasks} />
+          <WorkerTasksMap
+            tasks={filteredTasks}
+            workerId={worker?.id}
+            workerName={worker?.name}
+          />
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

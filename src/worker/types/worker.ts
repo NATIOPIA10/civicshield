@@ -51,6 +51,12 @@ export interface WorkerAssignedTask {
   id: string;
   workerId: string;
   reportRef: string;
+  reportArea?: string;
+  reportDescription?: string;
+  reportLat?: number;
+  reportLng?: number;
+  reportPhoto?: string;
+  reportStatus?: string;
   title: string;
   description: string;
   category: WorkerCategory;

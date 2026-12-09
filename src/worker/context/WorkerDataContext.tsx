@@ -116,7 +116,7 @@ function defaultChecklistForTask(task: WorkerTask): TaskChecklistItem[] {
   ];
 }
 
-function toAssignedTask(
+export function toAssignedTask(
   task: WorkerTask,
   meta: StoredTaskMeta | undefined,
   fallbackCategory: WorkerCategory
@@ -142,6 +142,12 @@ function toAssignedTask(
     id: task.id,
     workerId: task.assignedToId,
     reportRef: task.reportRef || "Direct Assignment",
+    reportArea: task.reportArea,
+    reportDescription: task.reportDescription,
+    reportLat: task.reportLat,
+    reportLng: task.reportLng,
+    reportPhoto: task.reportPhoto,
+    reportStatus: task.reportStatus,
     title: task.title,
     description: task.description || "Assigned by your service provider.",
     category,
@@ -157,8 +163,8 @@ function toAssignedTask(
     addressDetails: task.reportRef
       ? `Linked to citizen report ${task.reportRef}`
       : "Field dispatch assignment",
-    lat: task.lat,
-    lng: task.lng,
+    lat: task.lat ?? task.reportLat,
+    lng: task.lng ?? task.reportLng,
     shift: task.shift,
     assignedBy: task.assignedByName || "Service Provider",
     assignedAt: task.createdAt,
@@ -205,6 +211,8 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
+    setDashboard(null);
+    setLoading(true);
     const result = await getWorkerDashboard(session);
     setDashboard(result);
     setLoading(false);
@@ -234,9 +242,9 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
 
   const tasks = useMemo<WorkerAssignedTask[]>(() => {
     if (!dashboard || !worker) return [];
-    return dashboard.tasks.map((task) =>
-      toAssignedTask(task, taskMetaMap[task.id], worker.category)
-    );
+    return dashboard.tasks
+      .filter((task) => task.assignedToId === worker.id)
+      .map((task) => toAssignedTask(task, taskMetaMap[task.id], worker.category));
   }, [dashboard, taskMetaMap, worker]);
 
   const reports = useMemo<WorkerCompletionReport[]>(() => {

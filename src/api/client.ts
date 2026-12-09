@@ -1760,6 +1760,12 @@ export async function getWorkerDashboard(session: StaffSession): Promise<WorkerD
         lat: t.lat ?? linked.lat,
         lng: t.lng ?? linked.lng,
         category: t.category ?? linked.category,
+        reportArea: linked.area,
+        reportDescription: linked.description,
+        reportLat: linked.lat,
+        reportLng: linked.lng,
+        reportPhoto: linked.photoData,
+        reportStatus: linked.status,
       });
     });
   const notifications = loadNotifications()

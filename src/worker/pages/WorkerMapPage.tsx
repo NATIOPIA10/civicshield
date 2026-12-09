@@ -5,24 +5,27 @@ import { PageHeader } from "../../components/ui";
 import { areaMapSearchLink, directionsLink, googleMapsDirectionsLink } from "../../mapLinks";
 import { TaskPriorityBadge, TaskStatusBadge } from "../components/StatusBadge";
 import { WorkerTasksMap } from "../components/WorkerTasksMap";
+import { useWorkerAuth } from "../context/WorkerAuthContext";
 import { useWorkerData } from "../context/WorkerDataContext";
 import { isTaskOverdue } from "../utils/storage";
 
 type MapFilter = "all" | "active" | "overdue" | "completed";
 
 export function WorkerMapPage() {
+  const { worker } = useWorkerAuth();
   const { loading, tasks, updateTaskProgress } = useWorkerData();
   const [filter, setFilter] = useState<MapFilter>("all");
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
 
   const visibleTasks = useMemo(() => {
-    return tasks.filter((t) => {
+    const myTasks = worker ? tasks.filter((t) => t.workerId === worker.id) : tasks;
+    return myTasks.filter((t) => {
       if (filter === "active") return t.status !== "completed";
       if (filter === "overdue") return isTaskOverdue(t.dueDate, t.status);
       if (filter === "completed") return t.status === "completed";
       return true;
     });
-  }, [tasks, filter]);
+  }, [tasks, filter, worker]);
 
   if (loading) return <p className="text-muted">Loading work map...</p>;
 
@@ -66,6 +69,8 @@ export function WorkerMapPage() {
       <section className="card rounded-2xl p-4 sm:p-5">
         <WorkerTasksMap
           tasks={visibleTasks}
+          workerId={worker?.id}
+          workerName={worker?.name}
           focusedTaskId={focusedTaskId}
           heightClass="h-80 sm:h-[28rem]"
         />

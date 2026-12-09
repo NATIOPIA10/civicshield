@@ -180,6 +180,12 @@ export interface WorkerTask {
   title: string;
   description: string;
   reportRef?: string;
+  reportArea?: string;
+  reportDescription?: string;
+  reportLat?: number;
+  reportLng?: number;
+  reportPhoto?: string;
+  reportStatus?: Status;
   category?: CategoryId;
   area?: string;
   lat?: number;

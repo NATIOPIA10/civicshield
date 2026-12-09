@@ -73,21 +73,29 @@ export function WorkerTaskDetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-              Field Location &amp; Shift
+              {task.reportRef && task.reportRef !== "Direct Assignment"
+                ? `Assigned Citizen Report Map · ${task.reportRef}`
+                : "Field Location & Shift"}
             </p>
             <p className="mt-1 flex items-center gap-1.5 text-base font-bold text-ink">
               <Icon name="pin" className="h-4 w-4 text-civic" />
-              {task.area}
+              {task.reportArea || task.area}
             </p>
             <p className="mt-0.5 text-xs text-muted">
               {task.addressDetails}
               {task.shift ? ` · Shift: ${task.shift}` : ""}
             </p>
+            {task.reportDescription && (
+              <p className="mt-2 max-w-2xl rounded-xl border border-line bg-paper px-3 py-2 text-xs text-ink">
+                <span className="font-semibold text-muted">Citizen report: </span>
+                {task.reportDescription}
+              </p>
+            )}
           </div>
-          {task.lat !== undefined && task.lng !== undefined ? (
+          {(task.reportLat ?? task.lat) !== undefined && (task.reportLng ?? task.lng) !== undefined ? (
             <div className="flex flex-wrap gap-2">
               <a
-                href={mapLink(task.lat, task.lng)}
+                href={mapLink((task.reportLat ?? task.lat)!, (task.reportLng ?? task.lng)!)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-secondary btn-sm"
@@ -95,7 +103,7 @@ export function WorkerTaskDetailPage() {
                 Open in OpenStreetMap
               </a>
               <a
-                href={directionsLink(task.lat, task.lng)}
+                href={directionsLink((task.reportLat ?? task.lat)!, (task.reportLng ?? task.lng)!)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-secondary btn-sm"
@@ -103,7 +111,7 @@ export function WorkerTaskDetailPage() {
                 OSM directions
               </a>
               <a
-                href={googleMapsDirectionsLink(task.lat, task.lng)}
+                href={googleMapsDirectionsLink((task.reportLat ?? task.lat)!, (task.reportLng ?? task.lng)!)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-primary btn-sm"
@@ -113,7 +121,7 @@ export function WorkerTaskDetailPage() {
             </div>
           ) : (
             <a
-              href={areaMapSearchLink(task.area)}
+              href={areaMapSearchLink(task.reportArea || task.area)}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-primary btn-sm"
@@ -122,9 +130,31 @@ export function WorkerTaskDetailPage() {
             </a>
           )}
         </div>
-        {task.lat !== undefined && task.lng !== undefined && (
+        {(task.reportLat ?? task.lat) !== undefined && (task.reportLng ?? task.lng) !== undefined ? (
           <div className="mt-4">
-            <SpotMap lat={task.lat} lng={task.lng} label={`Location map for ${task.title}`} />
+            <SpotMap
+              lat={(task.reportLat ?? task.lat)!}
+              lng={(task.reportLng ?? task.lng)!}
+              label={
+                task.reportRef && task.reportRef !== "Direct Assignment"
+                  ? `Citizen report map for ${task.reportRef}`
+                  : `Location map for ${task.title}`
+              }
+            />
+          </div>
+        ) : (
+          <p className="mt-3 rounded-xl border border-line bg-paper px-3 py-2 text-xs text-muted">
+            No exact GPS pin was marked by the citizen; use &ldquo;Go to map&rdquo; above to open {task.reportArea || task.area} on the map.
+          </p>
+        )}
+        {task.reportPhoto && (
+          <div className="mt-4">
+            <p className="mb-1.5 text-xs font-semibold text-muted">Citizen-submitted problem photo</p>
+            <img
+              src={task.reportPhoto}
+              alt={`Citizen photo for ${task.reportRef}`}
+              className="max-h-56 rounded-xl border border-line object-cover"
+            />
           </div>
         )}
       </section>

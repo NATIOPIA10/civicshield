@@ -3,7 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { createProviderTask, createProviderWorker, staffLoginDetailed } from "../api/client";
+import {
+  createProviderTask,
+  createProviderWorker,
+  staffLoginDetailed,
+  submitReport,
+} from "../api/client";
 
 vi.mock("../components/ReportMap", () => ({ default: () => <div>Map placeholder</div> }));
 vi.mock("../components/SpotMap", () => ({ default: () => <div>Spot map placeholder</div> }));
@@ -84,10 +89,41 @@ async function seedMammeWithTasks() {
     assignedToId: otherWorker.id,
   });
 
+  // Same-organization peer worker with their own pinned task (must NEVER appear on mamme's map)
+  const sameOrgPeer = await createProviderWorker(waterProvider, {
+    name: "Peer Water Tech",
+    username: "peer_water",
+    password: "worker12345",
+    position: "Plumber",
+  });
+  if (!("id" in sameOrgPeer)) throw new Error("Failed to create same-org peer worker");
+  await createProviderTask(waterProvider, {
+    title: "Peer-only Kebele 06 pump map",
+    area: "Kebele 06 · Hillside",
+    lat: 6.4188,
+    lng: 38.3222,
+    assignedToId: sameOrgPeer.id,
+  });
+
+  // Submitted citizen report with its own GPS report map assigned to mamme
+  const citizenRep = await submitReport({
+    category: "water",
+    description: "Main line valve leaking beside Dilla University east gate.",
+    area: "University Corridor",
+    lat: 6.4125,
+    lng: 38.3185,
+  });
+  const taskFromReport = await createProviderTask(waterProvider, {
+    title: `Resolve ${citizenRep.reportId}: University Corridor`,
+    reportRef: citizenRep.reportId,
+    assignedToId: mamme.id,
+  });
+  if (typeof taskFromReport === "string") throw new Error("Failed to assign citizen report task");
+
   if (typeof task1 === "string" || typeof task2 === "string") {
     throw new Error("Failed to assign tasks");
   }
-  return { mamme, task1, task2 };
+  return { mamme, task1, task2, taskFromReport, citizenReportId: citizenRep.reportId };
 }
 
 describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
@@ -112,7 +148,7 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
 
   it("lets worker mamme sign in at /staff, isolates tasks, and updates progress & checklist", async () => {
     const user = userEvent.setup();
-    const { task1, task2 } = await seedMammeWithTasks();
+    const { task1, task2, taskFromReport, citizenReportId } = await seedMammeWithTasks();
 
     renderApp("/staff");
     await signInAtStaff(user, "mamme", "worker12345");
@@ -120,9 +156,12 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
     expect(
       await screen.findByRole("heading", { name: "Welcome, Mamme Bekele" }, { timeout: 4000 })
     ).toBeInTheDocument();
-    expect(screen.getByText(task1.title)).toBeInTheDocument();
-    expect(screen.getByText(task2.title)).toBeInTheDocument();
+    expect(screen.getAllByText(task1.title).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(task2.title).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(taskFromReport.title).length).toBeGreaterThan(0);
     expect(screen.queryByText("Private electric pole repair")).not.toBeInTheDocument();
+    expect(screen.queryByText("Peer-only Kebele 06 pump map")).not.toBeInTheDocument();
+    expect(screen.getByText("Worker tasks map (3)")).toBeInTheDocument();
 
     const sidebar = screen.getByRole("navigation", { name: "Staff" });
     expect(within(sidebar).getByRole("link", { name: /Assigned tasks/i })).toBeInTheDocument();
@@ -137,7 +176,8 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
 
     await user.click(within(sidebar).getByRole("link", { name: /Work map/i }));
     expect(await screen.findByRole("heading", { name: "Assigned Work Map" })).toBeInTheDocument();
-    expect(screen.getByText("Worker tasks map (2)")).toBeInTheDocument();
+    expect(screen.getByText("Worker tasks map (3)")).toBeInTheDocument();
+    expect(screen.queryByText("Peer-only Kebele 06 pump map")).not.toBeInTheDocument();
     const goToMapLinks = screen.getAllByRole("link", { name: "Go to map" });
     expect(
       goToMapLinks.some((link) =>
@@ -146,6 +186,26 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
         )
       )
     ).toBe(true);
+    expect(
+      goToMapLinks.some((link) =>
+        (link.getAttribute("href") ?? "").includes(
+          "https://www.google.com/maps/dir/?api=1&destination=6.412500,38.318500"
+        )
+      )
+    ).toBe(true);
+
+    // Worker opens the task linked to a citizen report and sees the citizen report map + description
+    const reportCard = screen
+      .getByRole("heading", { name: `Resolve ${citizenReportId}: University Corridor` })
+      .closest("li")!;
+    await user.click(within(reportCard).getByRole("link", { name: "Open work" }));
+    expect(
+      await screen.findByText(`Assigned Citizen Report Map · ${citizenReportId}`)
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Main line valve leaking beside Dilla University east gate/i).length
+    ).toBeGreaterThan(0);
+    expect(screen.getByText("Spot map placeholder")).toBeInTheDocument();
 
     await user.click(within(sidebar).getByRole("link", { name: /Assigned tasks/i }));
     expect(await screen.findByRole("heading", { name: "Assigned Tasks" })).toBeInTheDocument();

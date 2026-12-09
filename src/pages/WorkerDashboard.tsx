@@ -17,6 +17,9 @@ import type { WorkerDashboardData, WorkerDutyStatus, WorkerTask, WorkerTaskStatu
 import { usePageTitle } from "../usePageTitle";
 import { useTranslation } from "react-i18next";
 import { AvailabilityBadge } from "../worker/components/StatusBadge";
+import { WorkerTasksMap } from "../worker/components/WorkerTasksMap";
+import { toAssignedTask } from "../worker/context/WorkerDataContext";
+import type { WorkerCategory } from "../worker/types/worker";
 
 type TaskFilter = "all" | "pending" | "in_progress" | "completed" | "overdue";
 
@@ -185,6 +188,17 @@ export default function WorkerDashboard() {
   const completionPct =
     data.stats.assigned > 0 ? Math.round((data.stats.completed / data.stats.assigned) * 100) : 0;
   const isLiveDuty = currentDuty === "on_duty" || currentDuty === "in_field";
+  const orgHay = `${session.orgId ?? ""} ${session.organizationName ?? ""}`.toLowerCase();
+  const workerCategory: WorkerCategory = orgHay.includes("electric")
+    ? "electricity"
+    : orgHay.includes("water")
+      ? "water"
+      : orgHay.includes("telecom")
+        ? "telecom"
+        : "infrastructure";
+  const ownMapTasks = data.tasks
+    .filter((task) => task.assignedToId === session.id)
+    .map((task) => toAssignedTask(task, undefined, workerCategory));
 
   return (
     <div className="animate-enter">
@@ -312,6 +326,28 @@ export default function WorkerDashboard() {
           danger={data.stats.overdue > 0}
         />
       </dl>
+
+      <section className="card mt-6 rounded-2xl p-4 sm:p-5" aria-labelledby="worker-own-map-heading">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="worker-own-map-heading" className="text-base font-semibold">
+              My Work &amp; Citizen Report Map
+            </h2>
+            <p className="text-xs text-muted">
+              Shows only tasks and citizen reports assigned to {data.profile.name}.
+            </p>
+          </div>
+          <Link to="/staff/worker/map" className="link text-xs font-semibold">
+            Open full map
+          </Link>
+        </div>
+        <WorkerTasksMap
+          tasks={ownMapTasks}
+          workerId={session.id}
+          workerName={data.profile.name}
+          heightClass="h-64 sm:h-72"
+        />
+      </section>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-12 xl:items-start">
         {/* Tasks panel */}
