@@ -1,59 +1,9 @@
-<<<<<<< HEAD
+import type { WorkerTaskPriority, WorkerTaskStatus } from "../../types";
 import type {
-  CompletionReportStatus,
-  TaskPriority,
-  TaskStatus,
   WorkerAvailability,
+  WorkerReportStatus,
+  WorkerTaskState,
 } from "../types/worker";
-import { AVAILABILITY_META } from "../types/worker";
-
-const TASK_STATUS_STYLE: Record<TaskStatus, { label: string; cls: string }> = {
-  pending: { label: "Pending", cls: "bg-signal-soft text-signal dark:text-amber-200" },
-  in_progress: { label: "In Progress", cls: "bg-info-soft text-info dark:text-sky-200" },
-  on_hold: { label: "On Hold", cls: "bg-line text-ink" },
-  completed: { label: "Completed", cls: "bg-civic-soft text-civic-dark dark:text-emerald-200" },
-};
-
-const PRIORITY_STYLE: Record<TaskPriority, { label: string; cls: string }> = {
-  low: { label: "Low", cls: "bg-paper text-muted border border-line" },
-  medium: { label: "Medium", cls: "bg-info-soft text-info dark:text-sky-200" },
-  high: { label: "High", cls: "bg-signal-soft text-signal dark:text-amber-200" },
-  urgent: { label: "Urgent", cls: "bg-alert-soft text-alert dark:text-rose-200" },
-};
-
-const REPORT_STATUS_STYLE: Record<CompletionReportStatus, { label: string; cls: string }> = {
-  submitted: { label: "Submitted", cls: "bg-info-soft text-info dark:text-sky-200" },
-  under_review: { label: "Under Review", cls: "bg-signal-soft text-signal dark:text-amber-200" },
-  approved: { label: "Approved", cls: "bg-civic-soft text-civic-dark dark:text-emerald-200" },
-  rejected: { label: "Rejected", cls: "bg-alert-soft text-alert dark:text-rose-200" },
-  revision_requested: {
-    label: "Revision Requested",
-    cls: "bg-alert-soft text-alert dark:text-rose-200",
-  },
-};
-
-export function TaskStatusBadge({ status }: { status: TaskStatus }) {
-  const cfg = TASK_STATUS_STYLE[status];
-  return <span className={`pill ${cfg.cls}`}>{cfg.label}</span>;
-}
-
-export function TaskPriorityBadge({ priority }: { priority: TaskPriority }) {
-  const cfg = PRIORITY_STYLE[priority];
-  return <span className={`pill ${cfg.cls}`}>{cfg.label}</span>;
-}
-
-export function ReportStatusBadge({ status }: { status: CompletionReportStatus }) {
-  const cfg = REPORT_STATUS_STYLE[status];
-  return <span className={`pill ${cfg.cls}`}>{cfg.label}</span>;
-}
-
-export function AvailabilityBadge({ availability }: { availability: WorkerAvailability }) {
-  const cfg = AVAILABILITY_META[availability];
-  return <span className={`pill ${cfg.toneClass}`}>{cfg.label}</span>;
-}
-=======
-import type { WorkerTaskPriority } from "../../types";
-import type { WorkerAvailability, WorkerReportStatus, WorkerTaskState } from "../types/worker";
 import { workerPriorityLabel } from "../types/worker";
 
 const PRIORITY_CLASSES: Record<WorkerTaskPriority, string> = {
@@ -71,12 +21,23 @@ const STATUS_CLASSES: Record<WorkerTaskState, string> = {
 };
 
 export function TaskPriorityBadge({ priority }: { priority: WorkerTaskPriority }) {
-  return <span className={`pill ${PRIORITY_CLASSES[priority]}`}>{workerPriorityLabel(priority)}</span>;
+  return (
+    <span className={`pill ${PRIORITY_CLASSES[priority]}`}>
+      {workerPriorityLabel(priority)}
+    </span>
+  );
 }
 
-export function TaskStatusBadge({ status }: { status: WorkerTaskState }) {
-  const label = status === "in_progress" ? "In progress" : status === "on_hold" ? "On hold" : status;
-  return <span className={`pill ${STATUS_CLASSES[status]}`}>{label}</span>;
+export function TaskStatusBadge({ status }: { status: WorkerTaskState | WorkerTaskStatus }) {
+  const label =
+    status === "in_progress"
+      ? "In progress"
+      : status === "on_hold"
+        ? "On hold"
+        : status;
+  const classes =
+    status === "on_hold" ? STATUS_CLASSES.on_hold : STATUS_CLASSES[status];
+  return <span className={`pill ${classes}`}>{label}</span>;
 }
 
 const AVAILABILITY_LABELS: Record<WorkerAvailability, string> = {
@@ -103,15 +64,17 @@ export function AvailabilityBadge({ availability }: { availability: WorkerAvaila
   );
 }
 
-const REPORT_STATUS_STYLE: Record<WorkerReportStatus, { label: string; cls: string }> = {
+type ReportBadgeStatus = WorkerReportStatus | "rejected";
+
+const REPORT_STATUS_STYLE: Record<ReportBadgeStatus, { label: string; cls: string }> = {
   submitted: { label: "Submitted", cls: "bg-info-soft text-info" },
   under_review: { label: "Under Review", cls: "bg-signal-soft text-signal" },
   approved: { label: "Approved", cls: "bg-civic-soft text-civic-dark" },
+  rejected: { label: "Rejected", cls: "bg-alert-soft text-alert" },
   revision_requested: { label: "Revision Requested", cls: "bg-alert-soft text-alert" },
 };
 
-export function ReportStatusBadge({ status }: { status: WorkerReportStatus }) {
+export function ReportStatusBadge({ status }: { status: ReportBadgeStatus }) {
   const cfg = REPORT_STATUS_STYLE[status];
   return <span className={`pill ${cfg.cls}`}>{cfg.label}</span>;
 }
->>>>>>> main
