@@ -8,6 +8,7 @@ import {
   listStaffReports,
 } from "../../api/client";
 import { Icon } from "../../components/icons";
+import LocationPicker, { LatLng } from "../../components/LocationPicker";
 import { Alert, PageHeader, ToastList, ToastMessage } from "../../components/ui";
 import type { Report, WorkerTask, WorkerTaskPriority, WorkerWithStats } from "../../types";
 import { usePageTitle } from "../../usePageTitle";
@@ -56,6 +57,8 @@ export function ProviderTasksPage() {
   });
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pinPos, setPinPos] = useState<LatLng | null>(null);
+  const [showMapPicker, setShowMapPicker] = useState(false);
 
   const pushToast = useCallback((tone: ToastMessage["tone"], text: string) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -139,8 +142,10 @@ export function ProviderTasksPage() {
     const cr = reports.find((item) => item.id === reportId);
     if (!cr) {
       setForm((f) => ({ ...f, reportRef: "" }));
+      setPinPos(null);
       return;
     }
+    setPinPos(cr.lat !== undefined && cr.lng !== undefined ? { lat: cr.lat, lng: cr.lng } : null);
     setForm((f) => ({
       ...f,
       reportRef: cr.id,
@@ -174,8 +179,8 @@ export function ProviderTasksPage() {
       description: form.description,
       reportRef: form.reportRef,
       area: form.area,
-      lat: selectedCitizenReport?.lat,
-      lng: selectedCitizenReport?.lng,
+      lat: pinPos?.lat ?? selectedCitizenReport?.lat,
+      lng: pinPos?.lng ?? selectedCitizenReport?.lng,
       category: selectedCitizenReport?.category,
       shift: form.shift,
       assignedToId: form.assignedToId,
@@ -188,6 +193,8 @@ export function ProviderTasksPage() {
       return;
     }
     pushToast("success", `Assigned "${res.title}" to ${res.assignedToName}.`);
+    setPinPos(null);
+    setShowMapPicker(false);
     setForm((f) => ({
       ...f,
       title: "",
@@ -427,6 +434,25 @@ export function ProviderTasksPage() {
                 placeholder="e.g., Kebele 02 · Central Market"
                 className="input mt-1 text-sm"
               />
+
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMapPicker((v) => !v)}
+                  className="link text-xs font-semibold"
+                >
+                  {showMapPicker
+                    ? "Hide map pin picker"
+                    : pinPos
+                      ? `Pin set (${pinPos.lat.toFixed(4)}, ${pinPos.lng.toFixed(4)}) · Edit on map`
+                      : "Pin exact spot on map (optional)"}
+                </button>
+                {showMapPicker && (
+                  <div className="mt-2">
+                    <LocationPicker value={pinPos} onChange={setPinPos} />
+                  </div>
+                )}
+              </div>
 
               <label htmlFor="pt-shift" className="mt-3 block text-xs font-semibold">
                 Shift

@@ -19,7 +19,7 @@ export default function PublicLayout() {
   useEffect(() => { setOpen(false); window.scrollTo?.(0, 0); }, [pathname]);
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col overflow-x-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-4 focus:py-2 focus:font-semibold focus:shadow-lg">
         {t("Skip to main content")}
       </a>
@@ -29,13 +29,14 @@ export default function PublicLayout() {
           <Link to="/" className="flex items-center gap-2.5" aria-label={t("CivicShield home")}>
             <Logo />
             <span className="leading-tight">
-              <span className="block text-lg font-bold tracking-tight">CivicShield</span>
-              <span className="block text-xs text-muted">{t("Dilla City public services")}</span>
+              <span className="block text-base font-bold tracking-tight sm:text-lg">CivicShield</span>
+              <span className="hidden text-xs text-muted sm:block">{t("Dilla City public services")}</span>
             </span>
           </Link>
 
           <div className="flex items-center gap-2">
             <nav aria-label={t("Main")} className="hidden items-center gap-1 md:flex">
+              <NavLink to="/" end className={navLink}>{t("Home")}</NavLink>
               <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
               <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
               <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
@@ -45,11 +46,11 @@ export default function PublicLayout() {
             <LanguageSwitcher />
             <span className="hidden md:block"><ThemeToggle /></span>
 
-            <div className="flex items-center gap-2 md:hidden">
+            <div className="flex items-center gap-1.5 md:hidden">
               <ThemeToggle />
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost btn-sm min-h-11 px-2.5"
                 aria-expanded={open}
                 aria-controls="mobile-menu"
                 aria-label={open ? t("Close menu") : t("Open menu")}
@@ -63,11 +64,12 @@ export default function PublicLayout() {
 
         {open && (
           <nav id="mobile-menu" aria-label={t("Main mobile")} className="border-t border-line bg-surface md:hidden">
-            <div className={`${wrap} grid gap-1 py-3`}>
-              <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
-              <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
-              <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
-              <Link to="/report" className="btn btn-primary mt-2">{t("Report an issue")}</Link>
+            <div className={`${wrap} grid gap-1.5 py-3`}>
+              <NavLink to="/" end className={(p) => `${navLink(p)} py-3`}>{t("Home")}</NavLink>
+              <NavLink to="/issues" className={(p) => `${navLink(p)} py-3`}>{t("Public issues")}</NavLink>
+              <NavLink to="/track" className={(p) => `${navLink(p)} py-3`}>{t("Track a report")}</NavLink>
+              <NavLink to="/staff" className={(p) => `${navLink(p)} py-3`}>{t("Staff sign in")}</NavLink>
+              <Link to="/report" className="btn btn-primary mt-2 w-full">{t("Report an issue")}</Link>
             </div>
           </nav>
         )}
@@ -91,6 +93,7 @@ export default function PublicLayout() {
           <nav aria-label={t("For citizens")}>
             <p className="text-sm font-semibold">{t("For citizens")}</p>
             <ul className="mt-3 grid gap-2 text-sm">
+              <li><Link className="link" to="/">{t("Home")}</Link></li>
               <li><Link className="link" to="/report">{t("Report an issue")}</Link></li>
               <li><Link className="link" to="/track">{t("Track a report")}</Link></li>
               <li><Link className="link" to="/issues">{t("Public issues")}</Link></li>

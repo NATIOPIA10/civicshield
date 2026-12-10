@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { CategoryId } from "../types";
 
 const PATHS = {
@@ -55,6 +56,20 @@ export const CATEGORY_ICON: Record<CategoryId, IconName> = {
 };
 
 export function Logo({ className = "h-9 w-9" }: { className?: string }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (!imgFailed) {
+    return (
+      <img
+        src="/images/dilla-logo.png"
+        alt=""
+        aria-hidden="true"
+        onError={() => setImgFailed(true)}
+        className={`${className} rounded-full bg-white object-cover`}
+      />
+    );
+  }
+
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
       <path d="M12 2l9 3.4v7c0 5.4-3.9 8.8-9 9.6-5.1-.8-9-4.2-9-9.6v-7z" fill="#0f6b57" />
