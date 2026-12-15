@@ -9,7 +9,7 @@ import {
 } from "../../api/client";
 import { Icon } from "../../components/icons";
 import StatCard from "../../components/StatCard";
-import { Alert, PageHeader, StatusPill, ToastList, ToastMessage } from "../../components/ui";
+import { Alert, LoadingState, PageHeader, StatusPill, ToastList, ToastMessage } from "../../components/ui";
 import type { Report, WorkerDutyStatus, WorkerTask, WorkerWithStats } from "../../types";
 import { usePageTitle } from "../../usePageTitle";
 import { AvailabilityBadge, ReportStatusBadge } from "../../worker/components/StatusBadge";
@@ -105,7 +105,7 @@ export function ProviderOverviewPage() {
   }
 
   if (loading) {
-    return <p className="text-muted">Loading provider dashboard...</p>;
+    return <LoadingState label="Loading provider dashboard..." />;
   }
 
   const activeWorkers = workers.filter((w) => w.isActive !== false);
@@ -206,18 +206,21 @@ export function ProviderOverviewPage() {
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard
           hero
+          icon="clipboard"
           label="Citizen reports"
           value={String(reports.length)}
           hint={`${citizenToWork.length} active · ${closedReports} closed`}
           to="/staff"
         />
         <StatCard
+          icon="users"
           label="Workers on duty"
           value={`${onDutyCount}/${activeWorkers.length}`}
           hint="On duty or in field now"
           to="/staff/provider/workers"
         />
         <StatCard
+          icon="briefcase"
           label="Assigned tasks"
           value={String(tasks.length)}
           hint={`${overdueTasks} overdue`}
@@ -225,12 +228,14 @@ export function ProviderOverviewPage() {
           to="/staff/provider/tasks"
         />
         <StatCard
+          icon="checkCircle"
           label="Worker reports"
           value={String(pendingReviewReports.length)}
           hint={`${workerReports.length} total · awaiting review`}
           to="/staff/provider/worker-reports"
         />
         <StatCard
+          icon="arrowUpRight"
           label="Submitted to admin"
           value={String(submittedToAdmin)}
           hint={`${returnedByAdmin} returned`}
@@ -238,6 +243,7 @@ export function ProviderOverviewPage() {
           to="/staff/provider/admin-reports"
         />
         <StatCard
+          icon="bell"
           label="Notifications"
           value={String(unreadNotifs)}
           hint="Unread alerts"
@@ -397,7 +403,7 @@ export function ProviderOverviewPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-xs font-medium text-ink">
-                        {w.shift || "Day (08:00 – 17:00)"}
+                        {w.shift || "No shift assigned"}
                       </td>
                       <td className="px-4 py-3 text-xs text-ink">
                         {w.kebele ? (

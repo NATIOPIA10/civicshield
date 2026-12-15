@@ -949,6 +949,15 @@ class ProviderWorkerDetailView(APIView):
         if "position" in data:
             worker.position = data["position"]
             changed.append("position")
+        if "availability" in data:
+            worker.availability = data["availability"]
+            changed.append("availability")
+        if "shift" in data:
+            worker.shift = data["shift"].strip()
+            changed.append("shift")
+        if "kebele" in data:
+            worker.kebele = data["kebele"].strip()
+            changed.append("kebele")
         if "isActive" in data:
             worker.is_active = data["isActive"]
             changed.append("is_active")

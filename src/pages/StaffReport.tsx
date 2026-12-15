@@ -279,9 +279,20 @@ export default function StaffReport() {
                 )}
                 <button className={`${solid} mt-2`} disabled={matching.length === 0} onClick={() => run({ type: "assign", orgId })}>{t("Assign report")}</button>
               </div>
+              <div>
+                <label htmlFor="status-reason" className="text-sm font-medium">{t("Reason for incomplete or duplicate")}</label>
+                <textarea
+                  id="status-reason"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  className={box}
+                  rows={3}
+                  placeholder={t("Explain the decision so it is recorded in the audit log.")}
+                />
+              </div>
               <div className="flex gap-2">
-                <button className={btn} onClick={() => run({ type: "mark_incomplete" })}>{t("Mark incomplete")}</button>
-                <button className={btn} onClick={() => run({ type: "mark_duplicate" })}>{t("Mark duplicate")}</button>
+                <button className={btn} disabled={!reason.trim()} onClick={() => run({ type: "mark_incomplete", reason: reason.trim() })}>{t("Mark incomplete")}</button>
+                <button className={btn} disabled={!reason.trim()} onClick={() => run({ type: "mark_duplicate", reason: reason.trim() })}>{t("Mark duplicate")}</button>
               </div>
             </>
           )}

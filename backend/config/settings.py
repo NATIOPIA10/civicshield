@@ -5,6 +5,7 @@ Django settings for CivicShield project.
 from pathlib import Path
 from datetime import timedelta
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 
 # =====================================================
@@ -23,9 +24,25 @@ env = environ.Env(
 )
 
 environ.Env.read_env(BASE_DIR / ".env")
-TRACKING_CODE_SECRET = env("TRACKING_CODE_SECRET")
-SUPABASE_URL = env("SUPABASE_URL")
-SUPABASE_SECRET_KEY = env("SUPABASE_SECRET_KEY")
+DEBUG = env("DEBUG", default=True)
+TRACKING_CODE_SECRET = env(
+    "TRACKING_CODE_SECRET",
+    default=(
+        "development-only-tracking-code-secret-change-before-production"
+        if DEBUG
+        else ""
+    ),
+)
+SUPABASE_URL = env(
+    "SUPABASE_URL",
+    default="http://127.0.0.1:54321" if DEBUG else "",
+)
+SUPABASE_SECRET_KEY = env(
+    "SUPABASE_SECRET_KEY",
+    default="development-only-supabase-key" if DEBUG else "",
+)
+if not TRACKING_CODE_SECRET:
+    raise ImproperlyConfigured("Set TRACKING_CODE_SECRET before starting Django.")
 
 
 # =====================================================
@@ -34,10 +51,14 @@ SUPABASE_SECRET_KEY = env("SUPABASE_SECRET_KEY")
 
 SECRET_KEY = env(
     "SECRET_KEY",
-    default="django-insecure-development-key-change-before-production",
+    default=(
+        "django-insecure-development-key-change-before-production"
+        if DEBUG
+        else ""
+    ),
 )
-
-DEBUG = env("DEBUG", default=True)
+if not SECRET_KEY:
+    raise ImproperlyConfigured("Set SECRET_KEY before starting Django.")
 
 ALLOWED_HOSTS = env.list(
     "ALLOWED_HOSTS",

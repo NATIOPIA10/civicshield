@@ -328,3 +328,36 @@ class Phase1AuthAndWorkerManagementTests(APITestCase):
         self.assertEqual(old_try.status_code, status.HTTP_401_UNAUTHORIZED)
         new_try = self._auth("worker_abebe", "ResetPassword99!")
         self.assertTrue(new_try["user"]["mustChangePassword"])
+
+    def test_worker_schedule_fields_are_persisted_with_role_isolation(self):
+        self._auth("water_mgr", "ProviderPassword123!")
+        updated = self.client.patch(
+            f"/api/provider/workers/{self.worker_water.pk}",
+            {
+                "availability": User.Availability.IN_FIELD,
+                "shift": "Day shift",
+                "kebele": "Kebele 02",
+            },
+            format="json",
+        )
+        self.assertEqual(updated.status_code, status.HTTP_200_OK)
+        self.assertEqual(updated.data["availability"], User.Availability.IN_FIELD)
+        self.assertEqual(updated.data["shift"], "Day shift")
+        self.assertEqual(updated.data["kebele"], "Kebele 02")
+
+        forbidden = self.client.patch(
+            f"/api/provider/workers/{self.worker_electric.pk}",
+            {"availability": User.Availability.OFF_DUTY},
+            format="json",
+        )
+        self.assertEqual(forbidden.status_code, status.HTTP_404_NOT_FOUND)
+
+        self._auth("worker_abebe", "WorkerPassword123!")
+        own_profile = self.client.patch(
+            "/api/worker/profile",
+            {"availability": User.Availability.ON_BREAK},
+            format="json",
+        )
+        self.assertEqual(own_profile.status_code, status.HTTP_200_OK)
+        self.worker_water.refresh_from_db()
+        self.assertEqual(self.worker_water.availability, User.Availability.ON_BREAK)

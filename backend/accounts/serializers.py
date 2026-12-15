@@ -23,6 +23,7 @@ class StaffUserSerializer(serializers.ModelSerializer):
     organizationName = serializers.SerializerMethodField()
     isActive = serializers.BooleanField(source="is_active", read_only=True)
     mustChangePassword = serializers.BooleanField(source="must_change_password", read_only=True)
+    availability = serializers.ChoiceField(choices=User.Availability.choices, read_only=True)
     createdAt = serializers.DateTimeField(source="date_joined", read_only=True)
     lastLogin = serializers.DateTimeField(source="last_login", read_only=True)
 
@@ -40,6 +41,9 @@ class StaffUserSerializer(serializers.ModelSerializer):
             "organizationName",
             "isActive",
             "mustChangePassword",
+            "availability",
+            "shift",
+            "kebele",
             "createdAt",
             "lastLogin",
         ]
@@ -223,6 +227,12 @@ class ProviderUpdateWorkerSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
     position = serializers.CharField(max_length=120, required=False)
     isActive = serializers.BooleanField(required=False)
+    availability = serializers.ChoiceField(
+        choices=User.Availability.choices,
+        required=False,
+    )
+    shift = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    kebele = serializers.CharField(max_length=120, required=False, allow_blank=True)
 
     def validate_name(self, value: str) -> str:
         clean = value.strip()
@@ -318,6 +328,10 @@ class PasswordResetRequestSerializer(serializers.ModelSerializer):
 class WorkerProfileUpdateSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
     email = serializers.EmailField(required=False, allow_blank=True)
+    availability = serializers.ChoiceField(
+        choices=User.Availability.choices,
+        required=False,
+    )
 
     def validate_email(self, value: str) -> str:
         clean = value.strip().lower()

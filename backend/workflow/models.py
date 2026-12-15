@@ -12,6 +12,12 @@ class ReportStatusHistory(models.Model):
         related_name="status_history",
     )
     status = models.CharField(max_length=30, choices=Report.Status.choices)
+    previous_status = models.CharField(
+        max_length=30,
+        blank=True,
+        default="",
+    )
+    reason = models.TextField(blank=True, default="")
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

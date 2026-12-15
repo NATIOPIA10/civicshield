@@ -9,6 +9,13 @@ class User(AbstractUser):
         PROVIDER = "provider", "Service Provider"
         WORKER = "worker", "Worker"
 
+    class Availability(models.TextChoices):
+        ON_DUTY = "on_duty", "On duty"
+        IN_FIELD = "in_field", "In field"
+        ON_BREAK = "on_break", "On break"
+        OFF_DUTY = "off_duty", "Off duty"
+        ON_LEAVE = "on_leave", "On leave"
+
     name = models.CharField(max_length=150)
 
     role = models.CharField(
@@ -27,6 +34,13 @@ class User(AbstractUser):
 
     phone = models.CharField(max_length=30, blank=True, default="")
     position = models.CharField(max_length=120, blank=True, default="")
+    availability = models.CharField(
+        max_length=20,
+        choices=Availability.choices,
+        default=Availability.ON_DUTY,
+    )
+    shift = models.CharField(max_length=120, blank=True, default="")
+    kebele = models.CharField(max_length=120, blank=True, default="")
     must_change_password = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 

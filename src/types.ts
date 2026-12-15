@@ -332,8 +332,8 @@ export interface StaffSession {
 
 export type StaffAction =
   | { type: "start_review" }
-  | { type: "mark_incomplete" }
-  | { type: "mark_duplicate" }
+  | { type: "mark_incomplete"; reason: string }
+  | { type: "mark_duplicate"; reason: string }
   | { type: "assign"; orgId: string }
   | { type: "start_work" }
   | { type: "submit_resolution"; summary: string; evidenceName?: string; evidenceData?: string }

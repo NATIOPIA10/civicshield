@@ -124,6 +124,9 @@ async function refreshLiveAccessToken(): Promise<boolean> {
         phone: data.user.phone,
         position: data.user.position,
         mustChangePassword: data.user.mustChangePassword,
+        availability: data.user.availability,
+        shift: data.user.shift,
+        kebele: data.user.kebele,
       });
     }
     return true;
@@ -294,6 +297,26 @@ function find(reports: Report[], id: string, code: string): Report | undefined {
 }
 
 export async function submitReport(input: NewReportInput): Promise<{ reportId: string; trackingCode: string }> {
+  if (API_BASE) {
+    const form = new FormData();
+    form.set("category", input.category);
+    form.set("description", input.description);
+    form.set("area", input.area);
+    if (input.lat !== undefined) form.set("lat", String(input.lat));
+    if (input.lng !== undefined) form.set("lng", String(input.lng));
+    if (input.photoData) {
+      const photoResponse = await fetch(input.photoData);
+      const blob = await photoResponse.blob();
+      form.set("photo", blob, input.photoName || "report-photo.jpg");
+    }
+    const res = await apiRequest<{ reportId: string; trackingCode: string }>("/public/reports", {
+      method: "POST",
+      body: form,
+      auth: false,
+    });
+    if (!res.ok) throw new Error(res.error.message);
+    return res.data;
+  }
   await wait(300);
   const reports = load();
   const id = `CS-${new Date().getFullYear()}-${String(reports.length + 1).padStart(4, "0")}`;
@@ -312,12 +335,33 @@ export async function submitReport(input: NewReportInput): Promise<{ reportId: s
 }
 
 export async function trackReport(id: string, code: string): Promise<PublicReportView | null> {
+  if (API_BASE) {
+    const res = await apiRequest<PublicReportView>("/public/reports/track", {
+      method: "POST",
+      body: JSON.stringify({ reportId: id.trim(), trackingCode: code.trim().toUpperCase() }),
+      auth: false,
+    });
+    return res.ok ? res.data : null;
+  }
   await wait();
   const r = find(load(), id, code);
   return r ? toPublic(r) : null;
 }
 
 export async function submitFeedback(id: string, code: string, rating: number, comment?: string): Promise<boolean> {
+  if (API_BASE) {
+    const res = await apiRequest<unknown>("/public/reports/feedback", {
+      method: "POST",
+      body: JSON.stringify({
+        reportId: id,
+        trackingCode: code,
+        rating,
+        comment: comment?.trim() || "",
+      }),
+      auth: false,
+    });
+    return res.ok;
+  }
   await wait();
   const reports = load();
   const r = find(reports, id, code);
@@ -389,6 +433,9 @@ export async function restoreSession(): Promise<StaffSession | null> {
         phone: res.data.phone,
         position: res.data.position,
         mustChangePassword: res.data.mustChangePassword,
+        availability: res.data.availability,
+        shift: res.data.shift,
+        kebele: res.data.kebele,
       };
       setSession(s);
       return s;
@@ -406,12 +453,21 @@ function visible(s: StaffSession, r: Report) {
 }
 
 export async function listStaffReports(s: StaffSession): Promise<Report[]> {
+  if (API_BASE) {
+    const res = await apiRequest<Report[]>("/staff/reports");
+    if (!res.ok) return [];
+    return res.data;
+  }
   await wait(150);
   if (s.role === "worker") return [];
   return load().filter((r) => visible(s, r)).reverse();
 }
 
 export async function getStaffReport(s: StaffSession, id: string): Promise<Report | null> {
+  if (API_BASE) {
+    const res = await apiRequest<Report>(`/staff/reports/${encodeURIComponent(id)}`);
+    return res.ok ? res.data : null;
+  }
   await wait(120);
   if (s.role === "worker") return null;
   const r = load().find((x) => x.id === id);
@@ -434,6 +490,14 @@ const RULES: Record<StaffAction["type"], { role: "admin" | "provider" | "both"; 
 };
 
 export async function staffAction(s: StaffSession, id: string, a: StaffAction): Promise<Report | string> {
+  if (API_BASE) {
+    const res = await apiRequest<Report>(`/staff/reports/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(a),
+    });
+    if (res.ok) return res.data;
+    return res.error.message || "The action could not be completed.";
+  }
   await wait(150);
   if (s.role === "worker") return "Your role cannot do this.";
   const reports = load();
@@ -473,6 +537,14 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
       text: `Public visibility changed: photo ${a.hidePhoto ? "hidden" : "shown"}, location ${a.hideLocation ? "hidden" : "shown"}${a.hideEvidence === undefined ? "" : `, repair photo ${a.hideEvidence ? "hidden" : "shown"}`}.`,
       at: now,
     });
+  } else if (a.type === "mark_incomplete" || a.type === "mark_duplicate") {
+    r.status = rule.to!;
+    r.history.push({ status: r.status, at: now });
+    r.notes.push({
+      by: s.name,
+      text: `${a.type === "mark_incomplete" ? "Marked incomplete" : "Marked duplicate"}. Reason: ${a.reason.trim()}`,
+      at: now,
+    });
   } else {
     if (a.type === "assign") {
       const target = loadOrgs().find((o) => o.id === a.orgId);
@@ -506,6 +578,11 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
 }
 
 export async function listAllReportsForDashboard(s: StaffSession): Promise<Report[]> {
+  if (API_BASE) {
+    const res = await apiRequest<Report[]>("/staff/reports");
+    if (!res.ok) throw new Error(res.error.message || "Could not load reports.");
+    return res.data;
+  }
   await wait(150);
   return s.role === "admin" ? load() : [];
 }
@@ -836,6 +913,9 @@ export async function staffLoginDetailed(
       phone: u.phone,
       position: u.position,
       mustChangePassword: u.mustChangePassword,
+      availability: u.availability,
+      shift: u.shift,
+      kebele: u.kebele,
       rememberMe,
     };
     setSession(session);
@@ -1995,6 +2075,8 @@ export async function updateWorkerProfile(
       email: res.data.email,
       emergencyContact: res.data.emergencyContact,
       availability: res.data.availability,
+      shift: res.data.shift,
+      kebele: res.data.kebele,
     };
     setSession(updatedSession);
     return res.data;

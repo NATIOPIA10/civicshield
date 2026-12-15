@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Icon } from "../components/icons";
 import IssueCard, { GROUP_LABEL } from "../components/IssueCard";
 import IssueStats from "../components/IssueStats";
-import { PageHeader } from "../components/ui";
+import { LoadingState, PageHeader } from "../components/ui";
 import { CATEGORIES, CategoryId, IssueGroup } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { usePublicIssues } from "../usePublicIssues";
@@ -20,7 +20,7 @@ export default function PublicIssues() {
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(PAGE);
 
-  if (!data) return <p className="text-muted">{t("Loading...")}</p>;
+  if (!data) return <LoadingState label={t("Loading public reports...")} />;
 
   const q = query.trim().toLowerCase();
   const rows = data.issues.filter(

@@ -846,11 +846,11 @@ describe("admin dashboard design", () => {
     await devSeedDemoReports();
     await openDashboard(user);
 
-    // the four headline cards, the first one highlighted, each with an arrow link
+    // Glanceable report metrics use current records and point to their workflows.
     const tiles = within(document.querySelector("dl")!);
-    for (const label of ["Total reports", "Open reports", "Closed reports"]) expect(tiles.getByText(label)).toBeInTheDocument();
+    for (const label of ["Total reports", "Awaiting review", "Resolved", "In progress"]) expect(tiles.getByText(label)).toBeInTheDocument();
     expect(tiles.getByText(/^Overdue \(open over 7 days\)$/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View reports: Closed reports" })).toHaveAttribute("href", "/staff?filter=closed");
+    expect(screen.getByRole("link", { name: "View reports: Resolved" })).toHaveAttribute("href", "/staff?filter=closed");
     expect(screen.getByRole("link", { name: "View reports: Total reports" })).toHaveAttribute("href", "/staff");
 
     // every panel that existed before is still there, with its title
@@ -862,6 +862,8 @@ describe("admin dashboard design", () => {
       "Resolution progress",
       "Reports by status",
       "Report locations",
+      "Recent reports",
+      "Quick actions",
     ]) {
       expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
     }
@@ -905,7 +907,7 @@ describe("admin dashboard design", () => {
     const user = userEvent.setup();
     const { reportId } = await newReport();
     await staffAction(admin, reportId, { type: "start_review" });
-    await staffAction(admin, reportId, { type: "mark_duplicate" });
+    await staffAction(admin, reportId, { type: "mark_duplicate", reason: "This report matches an existing report." });
     await openDashboard(user);
     expect(screen.getByText(/Incomplete and duplicate reports \(1\) are not counted here/)).toBeInTheDocument();
   });

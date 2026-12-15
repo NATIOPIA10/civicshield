@@ -3,6 +3,7 @@ from io import BytesIO
 
 from PIL import Image, UnidentifiedImageError
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from supabase import create_client
 
 
@@ -22,6 +23,10 @@ def get_supabase_client():
     global _supabase_client
 
     if _supabase_client is None:
+        if not settings.SUPABASE_URL or not settings.SUPABASE_SECRET_KEY:
+            raise ImproperlyConfigured(
+                "Configure SUPABASE_URL and SUPABASE_SECRET_KEY to use image storage."
+            )
         _supabase_client = create_client(
             settings.SUPABASE_URL,
             settings.SUPABASE_SECRET_KEY,

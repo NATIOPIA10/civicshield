@@ -98,3 +98,152 @@ class PublicReportTrackResponseSerializer(serializers.Serializer):
     )
     categoryChanged = serializers.BooleanField()
     feedbackGiven = serializers.BooleanField()
+
+
+class StaffReportHistorySerializer(serializers.Serializer):
+    status = serializers.CharField()
+    at = serializers.DateTimeField(source="created_at")
+
+
+class StaffReportNoteSerializer(serializers.Serializer):
+    by = serializers.SerializerMethodField()
+    text = serializers.CharField()
+    at = serializers.DateTimeField(source="created_at")
+
+    def get_by(self, obj):
+        return obj.author.name if obj.author else "Former staff member"
+
+
+class StaffReportResolutionSerializer(serializers.Serializer):
+    summary = serializers.CharField()
+    evidenceName = serializers.SerializerMethodField()
+    evidenceData = serializers.SerializerMethodField()
+    at = serializers.DateTimeField(source="submitted_at")
+
+    def get_evidenceName(self, obj):
+        return obj.evidence_path.rsplit("/", 1)[-1] if obj.evidence_path else None
+
+    def get_evidenceData(self, obj):
+        if not obj.evidence_path:
+            return None
+        from common.storage import create_signed_url
+        return create_signed_url(obj.evidence_path)
+
+
+class StaffReportSerializer(serializers.ModelSerializer):
+    originalCategory = serializers.CharField(source="original_category")
+    lat = serializers.DecimalField(
+        source="latitude",
+        max_digits=9,
+        decimal_places=6,
+        allow_null=True,
+        read_only=True,
+    )
+    lng = serializers.DecimalField(
+        source="longitude",
+        max_digits=9,
+        decimal_places=6,
+        allow_null=True,
+        read_only=True,
+    )
+    photoName = serializers.SerializerMethodField()
+    photoData = serializers.SerializerMethodField()
+    hidePhoto = serializers.BooleanField(source="hide_photo")
+    hideLocation = serializers.BooleanField(source="hide_location")
+    hideEvidence = serializers.BooleanField(source="hide_evidence")
+    orgId = serializers.SerializerMethodField()
+    history = StaffReportHistorySerializer(source="status_history", many=True)
+    notes = StaffReportNoteSerializer(source="internal_notes", many=True)
+    resolution = serializers.SerializerMethodField()
+    feedback = serializers.SerializerMethodField()
+    createdAt = serializers.DateTimeField(source="submitted_at")
+
+    class Meta:
+        model = Report
+        fields = [
+            "id",
+            "category",
+            "originalCategory",
+            "description",
+            "area",
+            "lat",
+            "lng",
+            "photoName",
+            "photoData",
+            "hidePhoto",
+            "hideLocation",
+            "hideEvidence",
+            "status",
+            "history",
+            "orgId",
+            "notes",
+            "resolution",
+            "feedback",
+            "createdAt",
+        ]
+
+    def get_orgId(self, obj):
+        return str(obj.organization_id) if obj.organization_id else None
+
+    def get_photoName(self, obj):
+        return obj.citizen_photo_path.rsplit("/", 1)[-1] if obj.citizen_photo_path else None
+
+    def get_photoData(self, obj):
+        if not obj.citizen_photo_path:
+            return None
+        from common.storage import create_signed_url
+        return create_signed_url(obj.citizen_photo_path)
+
+    def get_resolution(self, obj):
+        resolution = obj.resolutions.filter(
+            review_status="pending"
+        ).order_by("-submitted_at").first()
+        if resolution is None:
+            resolution = obj.resolutions.filter(
+                review_status="returned"
+            ).order_by("-submitted_at").first()
+        if resolution is None:
+            resolution = obj.resolutions.filter(
+                review_status="approved"
+            ).order_by("-submitted_at").first()
+        return StaffReportResolutionSerializer(resolution).data if resolution else None
+
+    def get_feedback(self, obj):
+        feedback = getattr(obj, "feedback", None)
+        if feedback is None:
+            return None
+        return {
+            "rating": feedback.rating,
+            "comment": feedback.comment,
+            "at": feedback.created_at,
+        }
+
+
+class StaffReportActionSerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=[
+        "start_review",
+        "mark_incomplete",
+        "mark_duplicate",
+        "assign",
+        "reassign",
+        "start_work",
+        "submit_resolution",
+        "approve",
+        "return",
+        "set_visibility",
+        "change_category",
+        "note",
+    ])
+    orgId = serializers.CharField(required=False, allow_blank=True)
+    reason = serializers.CharField(required=False, allow_blank=True)
+    text = serializers.CharField(required=False, allow_blank=True)
+    category = serializers.ChoiceField(
+        choices=Report.Category.choices,
+        required=False,
+    )
+    summary = serializers.CharField(required=False, allow_blank=True)
+    evidenceName = serializers.CharField(required=False, allow_blank=True)
+    evidenceData = serializers.CharField(required=False, allow_blank=True)
+    hidePhoto = serializers.BooleanField(required=False)
+    hideLocation = serializers.BooleanField(required=False)
+    hideEvidence = serializers.BooleanField(required=False)

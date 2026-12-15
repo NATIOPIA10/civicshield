@@ -1,30 +1,30 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getSession, listStaffReports } from "../api/client";
-import { CATEGORY_ICON, Icon } from "../components/icons";
+import { CATEGORY_ICON, Icon, type IconName } from "../components/icons";
 import ReportMap from "../components/ReportMap";
-import { PageHeader } from "../components/ui";
+import { EmptyState, PageHeader } from "../components/ui";
 import { CATEGORIES, CategoryId, Report, STATUS_LABEL, Status } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
 import { useTranslation } from "react-i18next";
 
-interface Filter { key: string; label: string; hint: string; statuses: Status[] | null; attention?: boolean }
+interface Filter { key: string; label: string; hint: string; statuses: Status[] | null; attention?: boolean; icon: IconName }
 
 /** Cards that answer "what needs me right now?" for each role. */
 const ADMIN_FILTERS: Filter[] = [
-  { key: "all", label: "All reports", hint: "Everything", statuses: null },
-  { key: "new", label: "To review", hint: "New, not yet looked at", statuses: ["submitted"], attention: true },
-  { key: "assign", label: "Ready to assign", hint: "Reviewed, needs an organization", statuses: ["under_review"], attention: true },
-  { key: "approve", label: "Awaiting approval", hint: "Provider finished. Check the evidence", statuses: ["resolution_submitted"], attention: true },
-  { key: "closed", label: "Closed", hint: "Solved or ended", statuses: ["closed", "incomplete", "duplicate"] },
+  { key: "all", label: "All reports", hint: "Everything", statuses: null, icon: "clipboard" },
+  { key: "new", label: "To review", hint: "New, not yet looked at", statuses: ["submitted"], attention: true, icon: "eye" },
+  { key: "assign", label: "Ready to assign", hint: "Reviewed, needs an organization", statuses: ["under_review"], attention: true, icon: "building" },
+  { key: "approve", label: "Awaiting approval", hint: "Provider finished. Check the evidence", statuses: ["resolution_submitted"], attention: true, icon: "checkCircle" },
+  { key: "closed", label: "Closed", hint: "Solved or ended", statuses: ["closed", "incomplete", "duplicate"], icon: "check" },
 ];
 const PROVIDER_FILTERS: Filter[] = [
-  { key: "all", label: "All assigned", hint: "Everything given to you", statuses: null },
-  { key: "start", label: "To start", hint: "Assigned, work not started", statuses: ["assigned"], attention: true },
-  { key: "doing", label: "In progress", hint: "Being worked on, or sent back", statuses: ["in_progress", "returned"], attention: true },
-  { key: "wait", label: "Waiting for approval", hint: "You submitted the result", statuses: ["resolution_submitted"] },
-  { key: "closed", label: "Closed", hint: "Finished", statuses: ["closed"] },
+  { key: "all", label: "All assigned", hint: "Everything given to you", statuses: null, icon: "clipboard" },
+  { key: "start", label: "To start", hint: "Assigned, work not started", statuses: ["assigned"], attention: true, icon: "clock" },
+  { key: "doing", label: "In progress", hint: "Being worked on, or sent back", statuses: ["in_progress", "returned"], attention: true, icon: "briefcase" },
+  { key: "wait", label: "Waiting for approval", hint: "You submitted the result", statuses: ["resolution_submitted"], icon: "checkCircle" },
+  { key: "closed", label: "Closed", hint: "Finished", statuses: ["closed"], icon: "check" },
 ];
 
 const AVATAR = ["bg-civic-soft text-civic-dark", "bg-info-soft text-info", "bg-signal-soft text-signal", "bg-alert-soft text-alert"];
@@ -75,15 +75,20 @@ export default function StaffReports() {
   const orgIndex = (id?: string) => Math.max(0, orgs.findIndex((o) => o.id === id));
 
   return (
-    <div>
-      <PageHeader
-        title={admin ? t("All reports") : t("Reports assigned to you")}
-        subtitle={admin
-          ? t("Review new reports, assign them to an organization, and close them once the evidence is checked.")
-          : t("Reports given to your organization. Start the work, then submit what you did with a photo.")}
-      />
+    <div className="mx-auto max-w-[1600px]">
+      <div className="mb-6">
+        <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-civic">
+          {admin ? t("City administrator") : t("Service provider")}
+        </p>
+        <PageHeader
+          title={admin ? t("All reports") : t("Reports assigned to you")}
+          subtitle={admin
+            ? t("Review new reports, assign them to an organization, and close them once the evidence is checked.")
+            : t("Reports given to your organization. Start the work, then submit what you did with a photo.")}
+        />
+      </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" role="group" aria-label={t("Show reports")}>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" role="group" aria-label={t("Show reports")}>
         {filters.map((f) => {
           const n = reports === null ? null : countOf(f);
           const selected = f.key === active.key;
@@ -94,20 +99,22 @@ export default function StaffReports() {
               type="button"
               aria-pressed={selected}
               onClick={() => setFilterKey(f.key)}
-              className={`relative rounded-2xl p-5 text-left transition-shadow hover:shadow-md ${selected ? "card-hero text-white shadow-md" : "card"}`}
+              className={`relative min-h-32 rounded-2xl p-4 text-left transition-all ${selected ? "card-hero border-navy-dark text-white shadow-md" : "card hover:-translate-y-0.5 hover:border-civic/40 hover:shadow-md"}`}
             >
-              <span className="block pr-10 text-base font-semibold">
-                {t(f.label)}
-                {needsAction && !selected && <span aria-hidden className="ml-2 inline-block h-2 w-2 rounded-full bg-signal align-middle" />}
+              <span className="flex items-start justify-between gap-3">
+                <span className="text-sm font-bold leading-tight">{t(f.label)}</span>
+                <span
+                  aria-hidden
+                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${selected ? "bg-white/15 text-white" : "bg-navy-soft text-navy"}`}
+                >
+                  <Icon name={f.icon} className="h-4 w-4" />
+                </span>
               </span>
-              <span className="mt-4 block text-5xl font-bold tracking-tight">{n ?? "–"}</span>
-              <span className={`mt-3 block text-xs ${selected ? "text-white/80" : "text-muted"}`}>{t(f.hint)}</span>
-              <span
-                aria-hidden
-                className={`absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border ${selected ? "border-transparent bg-surface text-civic-dark" : "border-line text-ink"}`}
-              >
-                <Icon name="arrowUpRight" className="h-4 w-4" />
+              <span className="mt-3 flex items-end gap-2">
+                <span className="text-3xl font-bold leading-none tracking-tight">{n ?? "–"}</span>
+                {needsAction && !selected && <span aria-label={t("Needs attention")} className="mb-1 h-2 w-2 rounded-full bg-alert" />}
               </span>
+              <span className={`mt-2 block text-xs leading-4 ${selected ? "text-white/75" : "text-muted"}`}>{t(f.hint)}</span>
             </button>
           );
         })}
@@ -120,10 +127,17 @@ export default function StaffReports() {
       )}
 
       <section className="card mt-6 overflow-hidden rounded-2xl">
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 p-5">
+        <div className="flex flex-col gap-4 border-b border-line p-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h2 className="text-base font-semibold">{t("Report list")}</h2>
-            <p className="mt-0.5 text-sm text-muted" aria-live="polite">
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold">{t("Report list")}</h2>
+              {reports !== null && (
+                <span className="rounded-full bg-navy-soft px-2.5 py-1 text-xs font-bold text-navy">
+                  {rows.length}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-sm text-muted" aria-live="polite">
               {reports === null ? t("Loading...") : `${t(rows.length === 1 ? "{{count}} report" : "{{count}} reports", { count: rows.length })} · ${t(active.label)}`}
             </p>
           </div>
@@ -173,7 +187,14 @@ export default function StaffReports() {
             <tbody>
               {reports === null && <tr><td colSpan={6} className="px-5 py-6 text-muted">{t("Loading...")}</td></tr>}
               {reports && rows.length === 0 && (
-                <tr><td colSpan={6} className="px-5 py-10 text-center text-muted">{q ? t("No reports match your search.") : t("No reports here yet.")}</td></tr>
+                <tr>
+                  <td colSpan={6} className="p-5">
+                    <EmptyState
+                      title={q ? t("No reports match your search.") : t("No reports here yet.")}
+                      description={q ? t("Try a different search or clear the active filters.") : t("Reports assigned to this workspace will appear here.")}
+                    />
+                  </td>
+                </tr>
               )}
               {rows.map((r) => {
                 const cat = CATEGORIES.find((c) => c.id === r.category);

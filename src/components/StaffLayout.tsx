@@ -190,7 +190,7 @@ export default function StaffLayout() {
       )}
 
       <aside
-        className={`w-64 shrink-0 flex-col bg-civic-dark text-white ${
+        className={`w-64 shrink-0 flex-col bg-navy-dark text-white ${
           open
             ? "fixed inset-y-0 left-0 z-50 flex shadow-xl md:sticky md:top-0 md:h-screen md:shadow-none"
             : "hidden md:sticky md:top-0 md:flex md:h-screen"
