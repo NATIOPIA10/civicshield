@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { analyzeReportUrgency } from "../ai/reportTriage";
 import { getSession, listStaffReports } from "../api/client";
 import { CATEGORY_ICON, Icon } from "../components/icons";
 import ReportMap from "../components/ReportMap";
@@ -42,6 +43,7 @@ export default function StaffReports() {
   useEffect(() => { if (filterParam) setFilterKey(filterParam); }, [filterParam]);
   const [category, setCategory] = useState<CategoryId | "all">("all");
   const [org, setOrg] = useState("all");
+  const [urgencyFilter, setUrgencyFilter] = useState<"all" | "urgent" | "not_urgent">("all");
   const [view, setView] = useState<"list" | "map">("list");
   const { orgs, orgName } = useOrganizations();
   useEffect(() => { if (session) listStaffReports(session).then(setReports); }, [session]);
@@ -64,14 +66,21 @@ export default function StaffReports() {
   const matches = (r: Report) =>
     !q ||
     [r.id, r.area, r.description, CATEGORIES.find((c) => c.id === r.category)?.label ?? ""].some((v) => v.toLowerCase().includes(q.toLowerCase()));
-  const rows = (reports ?? []).filter(
+  const baseRows = (reports ?? []).filter(
     (r) =>
       (!active.statuses || active.statuses.includes(r.status)) &&
       (category === "all" || r.category === category) &&
       (org === "all" || r.orgId === org) &&
       matches(r)
   );
-  const filtering = category !== "all" || org !== "all";
+  const aiUrgentTotal = baseRows.filter((r) => analyzeReportUrgency(r).isUrgent).length;
+  const aiNotUrgentTotal = baseRows.length - aiUrgentTotal;
+  const rows = baseRows.filter((r) => {
+    if (urgencyFilter === "all") return true;
+    const isUrgent = analyzeReportUrgency(r).isUrgent;
+    return urgencyFilter === "urgent" ? isUrgent : !isUrgent;
+  });
+  const filtering = category !== "all" || org !== "all" || urgencyFilter !== "all";
   const orgIndex = (id?: string) => Math.max(0, orgs.findIndex((o) => o.id === id));
 
   return (
@@ -121,14 +130,37 @@ export default function StaffReports() {
 
       <section className="card mt-6 overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 p-5">
-          <div>
-            <h2 className="text-base font-semibold">{t("Report list")}</h2>
-            <p className="mt-0.5 text-sm text-muted" aria-live="polite">
-              {reports === null ? t("Loading...") : `${t(rows.length === 1 ? "{{count}} report" : "{{count}} reports", { count: rows.length })} · ${t(active.label)}`}
-            </p>
-          </div>
+            <div>
+              <h2 className="text-base font-semibold">{t("Report list")}</h2>
+              <p className="mt-0.5 text-sm text-muted" aria-live="polite">
+                {reports === null ? t("Loading...") : `${t(rows.length === 1 ? "{{count}} report" : "{{count}} reports", { count: rows.length })} · ${t(active.label)}`}
+              </p>
+              {reports !== null && (
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-alert-soft px-2.5 py-0.5 font-semibold text-alert">
+                    AI: {aiUrgentTotal} Urgent
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-line bg-paper px-2.5 py-0.5 font-semibold text-muted">
+                    AI: {aiNotUrgentTotal} Not urgent
+                  </span>
+                </p>
+              )}
+            </div>
 
           <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+            <div>
+              <label htmlFor="l-ai" className="mb-1 block text-xs font-semibold text-muted">AI Urgency</label>
+              <select
+                id="l-ai"
+                value={urgencyFilter}
+                onChange={(e) => setUrgencyFilter(e.target.value as "all" | "urgent" | "not_urgent")}
+                className={sel}
+              >
+                <option value="all">All AI levels</option>
+                <option value="urgent">AI Urgent only</option>
+                <option value="not_urgent">Not urgent</option>
+              </select>
+            </div>
             <div>
               <label htmlFor="l-cat" className="mb-1 block text-xs font-semibold text-muted">{t("Category")}</label>
               <select id="l-cat" value={category} onChange={(e) => setCategory(e.target.value as CategoryId | "all")} className={sel}>
@@ -146,7 +178,7 @@ export default function StaffReports() {
               </div>
             )}
             {filtering && (
-              <button type="button" onClick={() => { setCategory("all"); setOrg("all"); }} className="link pb-2 text-sm">{t("Clear filters")}</button>
+              <button type="button" onClick={() => { setCategory("all"); setOrg("all"); setUrgencyFilter("all"); }} className="link pb-2 text-sm">{t("Clear filters")}</button>
             )}
             <div className="inline-flex rounded-full border border-line bg-surface p-0.5" role="group" aria-label={t("Show reports as")} >
               {(["list", "map"] as const).map((v) => (
@@ -168,16 +200,21 @@ export default function StaffReports() {
         <div className={`overflow-x-auto border-t border-line ${view === "map" ? "hidden" : ""}`}>
           <table className="w-full text-left text-sm">
             <thead className="bg-paper text-muted">
-              <tr>{["Report ID", "Category", "Area", "Status", "Assigned to", "Submitted"].map((h) => <th key={h} className="px-5 py-3 font-semibold">{t(h)}</th>)}</tr>
+              <tr>
+                {["Report ID", "Category", "Area"].map((h) => <th key={h} className="px-5 py-3 font-semibold">{t(h)}</th>)}
+                <th className="px-5 py-3 font-semibold">AI Urgency</th>
+                {["Status", "Assigned to", "Submitted"].map((h) => <th key={h} className="px-5 py-3 font-semibold">{t(h)}</th>)}
+              </tr>
             </thead>
             <tbody>
-              {reports === null && <tr><td colSpan={6} className="px-5 py-6 text-muted">{t("Loading...")}</td></tr>}
+              {reports === null && <tr><td colSpan={7} className="px-5 py-6 text-muted">{t("Loading...")}</td></tr>}
               {reports && rows.length === 0 && (
-                <tr><td colSpan={6} className="px-5 py-10 text-center text-muted">{q ? t("No reports match your search.") : t("No reports here yet.")}</td></tr>
+                <tr><td colSpan={7} className="px-5 py-10 text-center text-muted">{q ? t("No reports match your search.") : t("No reports here yet.")}</td></tr>
               )}
               {rows.map((r) => {
                 const cat = CATEGORIES.find((c) => c.id === r.category);
                 const name = orgName(r.orgId);
+                const ai = analyzeReportUrgency(r);
                 return (
                   <tr key={r.id} className="border-t border-line hover:bg-paper">
                     <td className="px-5 py-3.5 font-mono"><Link className="link" to={`/staff/report/${r.id}`}>{r.id}</Link></td>
@@ -188,6 +225,23 @@ export default function StaffReports() {
                       </span>
                     </td>
                     <td className="px-5 py-3.5">{r.area}</td>
+                    <td className="px-5 py-3.5">
+                      <div className="space-y-0.5">
+                        <span
+                          className={`pill ${
+                            ai.isUrgent
+                              ? "bg-alert-soft text-alert"
+                              : "border border-line bg-paper text-muted"
+                          }`}
+                        >
+                          {ai.isUrgent && <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-alert" />}
+                          {ai.isUrgent ? "AI: Urgent" : "AI: Not urgent"}
+                        </span>
+                        <p className="max-w-44 truncate text-[11px] text-muted" title={ai.reasons[0]}>
+                          {ai.reasons[0]}
+                        </p>
+                      </div>
+                    </td>
                     <td className="px-5 py-3.5">
                       <span className={`pill ${r.status === "closed" ? "bg-civic-soft text-civic-dark" : r.status === "returned" || r.status === "incomplete" ? "bg-alert-soft text-alert" : r.status === "in_progress" || r.status === "resolution_submitted" ? "bg-signal-soft text-signal" : r.status === "under_review" || r.status === "assigned" ? "bg-info-soft text-info" : "bg-line text-ink"}`}>
                         {t(STATUS_LABEL[r.status])}

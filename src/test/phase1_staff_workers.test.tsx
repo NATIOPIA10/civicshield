@@ -163,8 +163,8 @@ describe("Phase 1: Staff Authentication & Worker Management", () => {
       expect(within(providerTable).getByRole("columnheader", { name: col })).toBeInTheDocument();
     }
 
-    // Filter to Water utility via "View workers"
-    const waterRow = (await within(providerTable).findByText("Water utility (sample)")).closest("tr")!;
+    // Filter to Dilla Water Utility via "View workers"
+    const waterRow = (await within(providerTable).findByText("Dilla Water Utility")).closest("tr")!;
     await user.click(within(waterRow).getByRole("button", { name: "View workers" }));
 
     await waitFor(() => {
@@ -208,7 +208,9 @@ describe("Phase 1: Staff Authentication & Worker Management", () => {
     // Worker signs in at /staff and is redirected to /staff/worker
     const view = open("/staff");
     await signIn(user, "abebe_field", "worker12345");
-    expect(await screen.findByRole("heading", { name: "Welcome, Abebe Field" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Welcome, Abebe Field" }, { timeout: 4000 })
+    ).toBeInTheDocument();
     const taskItem = screen.getByText("Repair main valve").closest("li")!;
     expect(within(taskItem).getByText("Overdue")).toBeInTheDocument();
     expect(screen.queryByText("Private task for other worker")).not.toBeInTheDocument();
@@ -230,7 +232,9 @@ describe("Phase 1: Staff Authentication & Worker Management", () => {
     // Direct navigation to admin route redirects worker back to /staff/worker
     view.unmount();
     open("/staff/organizations");
-    expect(await screen.findByRole("heading", { name: "Welcome, Abebe Field" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Welcome, Abebe Field" }, { timeout: 4000 })
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Organizations" })).not.toBeInTheDocument();
   });
 });

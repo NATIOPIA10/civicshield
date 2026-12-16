@@ -24,4 +24,25 @@ describe("language selection", () => {
     await i18n.changeLanguage("om");
     expect(i18n.getFixedT(null, "public")("Choose the type of problem.")).toBe("Gosa rakkoo filadhu.");
   });
+
+  it("maintains full key parity across en, am, om, and drs locales", () => {
+    const enResources = i18n.getDataByLanguage("en") ?? {};
+    for (const ns of ["common", "public", "staff"] as const) {
+      const enObj = enResources[ns] as Record<string, unknown>;
+      const flattenKeys = (obj: Record<string, unknown>, prefix = ""): string[] =>
+        Object.entries(obj).flatMap(([k, v]) => {
+          const full = prefix ? `${prefix}.${k}` : k;
+          return v && typeof v === "object"
+            ? flattenKeys(v as Record<string, unknown>, full)
+            : [full];
+        });
+      const expectedKeys = flattenKeys(enObj);
+      for (const lang of ["am", "om", "drs"] as const) {
+        const langObj = (i18n.getDataByLanguage(lang)?.[ns] ?? {}) as Record<string, unknown>;
+        const langKeys = new Set(flattenKeys(langObj));
+        const missing = expectedKeys.filter((k) => !langKeys.has(k));
+        expect(missing, `Missing ${ns} keys for ${lang}`).toEqual([]);
+      }
+    }
+  });
 });

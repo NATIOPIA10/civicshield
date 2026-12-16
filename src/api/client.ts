@@ -12,6 +12,8 @@ import type {
   AdminWorkersSummary,
   AuditLogEntry,
   CategoryId,
+  CitizenAccount,
+  CitizenSavedReport,
   NewReportInput,
   Organization,
   PaginatedResult,
@@ -308,6 +310,16 @@ export async function submitReport(input: NewReportInput): Promise<{ reportId: s
     createdAt: now,
   };
   save([...reports, report]);
+  const citizen = getCitizenSession();
+  if (citizen) {
+    saveReportForCitizen(citizen.id, {
+      reportId: report.id,
+      trackingCode: report.trackingCode,
+      category: report.category,
+      area: report.area,
+      createdAt: report.createdAt,
+    });
+  }
   return { reportId: report.id, trackingCode: report.trackingCode };
 }
 
@@ -553,7 +565,14 @@ export async function devSeedDemoReports(): Promise<void> {
 
 /* ---------------- Phase 1 Mock Store (Organizations, Users, Workers, Tasks, Notifications, Audit) ---------------- */
 
-type StoredUser = StaffUser & { passwordHash: string };
+type StoredUser = StaffUser & { passwordHash: string; storedPassword?: string };
+
+const LEGACY_ORG_RENAMES: Record<string, string> = {
+  "Electric utility (sample)": "Dilla Electric Utility",
+  "Water utility (sample)": "Dilla Water Utility",
+  "Telecom provider (sample)": "Dilla Telecom Office",
+  "Roads and construction office (sample)": "Dilla Roads & Construction Office",
+};
 
 function mockHashPassword(raw: string): string {
   // Deterministic non-plaintext digest for browser mock only. Real backend uses Django PBKDF2.
@@ -573,7 +592,20 @@ function checkMockPassword(user: StoredUser & { password?: string }, candidate: 
 function loadOrgs(): Organization[] {
   try {
     const raw = localStorage.getItem(ORG_KEY);
-    if (raw) return JSON.parse(raw) as Organization[];
+    if (raw) {
+      const parsed = JSON.parse(raw) as Organization[];
+      let changed = false;
+      const upgraded = parsed.map((o) => {
+        const renamed = LEGACY_ORG_RENAMES[o.name];
+        if (renamed) {
+          changed = true;
+          return { ...o, name: renamed };
+        }
+        return o;
+      });
+      if (changed) localStorage.setItem(ORG_KEY, JSON.stringify(upgraded));
+      return upgraded;
+    }
   } catch {
     /* use defaults */
   }
@@ -588,9 +620,20 @@ function loadUsers(): StoredUser[] {
       const parsed = JSON.parse(raw) as (StoredUser & { password?: string })[];
       let migrated = false;
       const normalized = parsed.map((u) => {
+        const upgradedName = LEGACY_ORG_RENAMES[u.name] ?? u.name;
+        if (upgradedName !== u.name) migrated = true;
+
+        const hash = u.passwordHash || (u.password ? mockHashPassword(u.password) : "");
+        let storedPassword = u.storedPassword ?? u.password;
+        if (!storedPassword) {
+          if (hash === mockHashPassword("admin12345")) storedPassword = "admin12345";
+          else if (hash === mockHashPassword("provider12345")) storedPassword = "provider12345";
+        }
+        if (storedPassword !== u.storedPassword) migrated = true;
+
         const next: StoredUser = {
           id: u.id,
-          name: u.name,
+          name: upgradedName,
           username: u.username,
           email: u.email ?? "",
           phone: u.phone ?? "",
@@ -604,7 +647,8 @@ function loadUsers(): StoredUser[] {
           mustChangePassword: u.mustChangePassword ?? false,
           createdAt: u.createdAt ?? new Date().toISOString(),
           lastLogin: u.lastLogin ?? null,
-          passwordHash: u.passwordHash || (u.password ? mockHashPassword(u.password) : ""),
+          passwordHash: hash,
+          storedPassword,
         };
         if (u.password || u.isActive === undefined) migrated = true;
         return next;
@@ -629,6 +673,7 @@ function loadUsers(): StoredUser[] {
       createdAt: now,
       lastLogin: null,
       passwordHash: mockHashPassword("admin12345"),
+      storedPassword: "admin12345",
     },
     ...ORGS.map((o) => ({
       id: `u-${o.id}`,
@@ -643,6 +688,7 @@ function loadUsers(): StoredUser[] {
       createdAt: now,
       lastLogin: null,
       passwordHash: mockHashPassword("provider12345"),
+      storedPassword: "provider12345",
     })),
   ];
   saveUsers(seedUsers);
@@ -768,14 +814,15 @@ function recordMockAudit(
   }
 }
 
-function publicUser(u: StoredUser): StaffUser {
-  const { passwordHash: _p, ...rest } = u;
+function publicUser(u: StoredUser, includePasswordForAdmin = false): StaffUser {
+  const { passwordHash: _p, storedPassword, ...rest } = u;
   const orgs = loadOrgs();
   const orgName = rest.orgId ? orgs.find((o) => o.id === rest.orgId)?.name : undefined;
   return {
     ...rest,
     organizationName: orgName,
     isActive: rest.isActive ?? true,
+    ...(includePasswordForAdmin ? { visiblePassword: storedPassword } : {}),
   };
 }
 
@@ -938,6 +985,7 @@ export async function changeOwnPassword(
     return { ok: false, error: "Current password is incorrect.", fields: { currentPassword: "Current password is incorrect." } };
   }
   user.passwordHash = mockHashPassword(newPassword);
+  user.storedPassword = newPassword;
   user.mustChangePassword = false;
   saveUsers(users);
   const updated: StaffSession = { ...session, mustChangePassword: false };
@@ -1035,7 +1083,8 @@ export async function listStaffUsers(): Promise<StaffUser[]> {
     return res.ok ? res.data : [];
   }
   await wait(80);
-  return loadUsers().map(publicUser);
+  const isAdmin = getSession()?.role === "admin";
+  return loadUsers().map((u) => publicUser(u, isAdmin));
 }
 
 export async function createStaffUser(input: {
@@ -1088,10 +1137,11 @@ export async function createStaffUser(input: {
     createdAt: new Date().toISOString(),
     lastLogin: null,
     passwordHash: mockHashPassword(input.password),
+    storedPassword: input.password,
   };
   saveUsers([...users, user]);
   recordMockAudit(getSession(), "staff_account_created", "user", user.id, { username: user.username, role: user.role });
-  return publicUser(user);
+  return publicUser(user, getSession()?.role === "admin");
 }
 
 /* ---------------- Admin Worker Monitoring & User Management ---------------- */
@@ -1099,7 +1149,17 @@ export async function createStaffUser(input: {
 export async function updateAdminUser(
   session: StaffSession,
   userId: string,
-  patch: { name?: string; email?: string; phone?: string; position?: string; isActive?: boolean }
+  patch: {
+    name?: string;
+    username?: string;
+    role?: StaffRole;
+    orgId?: string;
+    email?: string;
+    phone?: string;
+    position?: string;
+    password?: string;
+    isActive?: boolean;
+  }
 ): Promise<StaffUser | string> {
   if (session.role !== "admin") return "Your role cannot do this.";
   if (API_BASE) {
@@ -1115,7 +1175,8 @@ export async function updateAdminUser(
   const users = loadUsers();
   const target = users.find((u) => u.id === userId);
   if (!target) return "User not found.";
-  if (patch.isActive === false && (target.id === session.id || target.username === session.username)) {
+  const isEditingSelf = target.id === session.id || target.username === session.username;
+  if (patch.isActive === false && isEditingSelf) {
     return "You cannot deactivate your own administrator account.";
   }
   const wasActive = target.isActive ?? true;
@@ -1123,11 +1184,56 @@ export async function updateAdminUser(
     if (!patch.name.trim()) return "Name cannot be empty.";
     target.name = patch.name.trim();
   }
-  if (patch.email !== undefined) target.email = patch.email.trim().toLowerCase();
+  if (patch.username !== undefined) {
+    const cleanUsername = patch.username.trim();
+    if (!cleanUsername) return "Enter a username.";
+    if (users.some((u) => u.id !== target.id && u.username.toLowerCase() === cleanUsername.toLowerCase())) {
+      return "This username is already taken.";
+    }
+    target.username = cleanUsername;
+  }
+  if (patch.role !== undefined) {
+    if (isEditingSelf && patch.role !== "admin") {
+      return "You cannot remove your own administrator role.";
+    }
+    target.role = patch.role;
+    if (patch.role === "admin") {
+      target.orgId = undefined;
+    }
+  }
+  if (target.role !== "admin" && patch.orgId !== undefined) {
+    if (!loadOrgs().some((o) => o.id === patch.orgId)) {
+      return "Choose an organization for a service-provider account.";
+    }
+    target.orgId = patch.orgId;
+  }
+  if (patch.email !== undefined) {
+    const cleanEmail = patch.email.trim().toLowerCase();
+    if (cleanEmail && users.some((u) => u.id !== target.id && u.email?.toLowerCase() === cleanEmail)) {
+      return "This email address is already in use.";
+    }
+    target.email = cleanEmail;
+  }
   if (patch.phone !== undefined) target.phone = patch.phone.trim();
   if (patch.position !== undefined) target.position = patch.position.trim();
+  if (patch.password !== undefined && patch.password !== "") {
+    if (patch.password.length < 8) return "Use at least 8 characters.";
+    target.passwordHash = mockHashPassword(patch.password);
+    target.storedPassword = patch.password;
+  }
   if (patch.isActive !== undefined) target.isActive = patch.isActive;
   saveUsers(users);
+
+  if (isEditingSelf) {
+    setSession({
+      ...session,
+      name: target.name,
+      username: target.username,
+      email: target.email,
+      phone: target.phone,
+      position: target.position,
+    });
+  }
 
   const action =
     patch.isActive !== undefined && patch.isActive !== wasActive
@@ -1136,7 +1242,7 @@ export async function updateAdminUser(
         : "staff_account_deactivated"
       : "staff_account_updated";
   recordMockAudit(session, action, "user", target.id, { username: target.username, isActive: target.isActive });
-  return publicUser(target);
+  return publicUser(target, true);
 }
 
 export async function resetAdminUserPassword(
@@ -1160,6 +1266,7 @@ export async function resetAdminUserPassword(
   const target = users.find((u) => u.id === userId);
   if (!target) return { ok: false, error: "User not found." };
   target.passwordHash = mockHashPassword(newPassword);
+  target.storedPassword = newPassword;
   target.mustChangePassword = true;
   saveUsers(users);
   const resets = loadResets().map((r) =>
@@ -1468,6 +1575,7 @@ export async function createProviderWorker(
     createdAt: new Date().toISOString(),
     lastLogin: null,
     passwordHash: mockHashPassword(input.password),
+    storedPassword: input.password,
   };
   saveUsers([...users, worker]);
 
@@ -1602,6 +1710,7 @@ export async function resetProviderWorkerPassword(
   );
   if (!worker) return { ok: false, error: "Worker not found." };
   worker.passwordHash = mockHashPassword(newPassword);
+  worker.storedPassword = newPassword;
   worker.mustChangePassword = true;
   saveUsers(users);
 
@@ -2111,4 +2220,152 @@ export async function listPublicIssues(): Promise<PublicIssuesData> {
     stats: { reported: issues.length, underReview: count("under_review"), beingFixed: count("being_fixed"), solved: count("solved") },
     issues,
   };
+}
+
+/* ---------------- Optional Citizen Auth & Saved Reports (frontend prototype) ---------------- */
+
+const CITIZENS_KEY = "civicshield.citizens.v1";
+const CITIZEN_SESSION_KEY = "civicshield.citizen_session.v1";
+const CITIZEN_REPORTS_PREFIX = "civicshield.citizen_reports.v1:";
+
+interface StoredCitizen extends CitizenAccount {
+  password: string;
+}
+
+function loadCitizens(): StoredCitizen[] {
+  try {
+    const raw = localStorage.getItem(CITIZENS_KEY);
+    return raw ? (JSON.parse(raw) as StoredCitizen[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCitizens(list: StoredCitizen[]) {
+  try {
+    localStorage.setItem(CITIZENS_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
+function toPublicCitizen(c: StoredCitizen): CitizenAccount {
+  const { password: _pw, ...pub } = c;
+  return pub;
+}
+
+export function getCitizenSession(): CitizenAccount | null {
+  try {
+    const raw = localStorage.getItem(CITIZEN_SESSION_KEY);
+    return raw ? (JSON.parse(raw) as CitizenAccount) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCitizenSession(citizen: CitizenAccount | null) {
+  try {
+    if (citizen) localStorage.setItem(CITIZEN_SESSION_KEY, JSON.stringify(citizen));
+    else localStorage.removeItem(CITIZEN_SESSION_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function citizenLogout() {
+  setCitizenSession(null);
+}
+
+export function listCitizenSavedReports(citizenId?: string): CitizenSavedReport[] {
+  const id = citizenId ?? getCitizenSession()?.id;
+  if (!id) return [];
+  try {
+    const raw = localStorage.getItem(`${CITIZEN_REPORTS_PREFIX}${id}`);
+    return raw ? (JSON.parse(raw) as CitizenSavedReport[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveReportForCitizen(citizenId: string, item: CitizenSavedReport) {
+  try {
+    const existing = listCitizenSavedReports(citizenId);
+    const next = [item, ...existing.filter((entry) => entry.reportId !== item.reportId)];
+    localStorage.setItem(`${CITIZEN_REPORTS_PREFIX}${citizenId}`, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function registerCitizen(input: {
+  name: string;
+  username: string;
+  password: string;
+  phone?: string;
+  email?: string;
+  kebele?: string;
+}): Promise<{ citizen?: CitizenAccount; error?: string }> {
+  await wait(120);
+  const name = input.name.trim();
+  const username = input.username.trim().toLowerCase();
+  const email = input.email?.trim().toLowerCase() ?? "";
+  const phone = input.phone?.trim() ?? "";
+  const kebele = input.kebele?.trim() ?? "";
+
+  if (!name) return { error: "Enter your full name." };
+  if (username.length < 3 || !/^[a-z0-9_.-]+$/.test(username)) {
+    return { error: "Username must be at least 3 letters or numbers." };
+  }
+  if (input.password.length < 6) {
+    return { error: "Password must be at least 6 characters." };
+  }
+
+  const staffUsers = loadUsers();
+  const citizens = loadCitizens();
+  if (
+    staffUsers.some((u) => u.username.toLowerCase() === username) ||
+    citizens.some((c) => c.username.toLowerCase() === username)
+  ) {
+    return { error: "That username is already taken. Choose another one." };
+  }
+  if (
+    email &&
+    (staffUsers.some((u) => u.email?.toLowerCase() === email) ||
+      citizens.some((c) => c.email?.toLowerCase() === email))
+  ) {
+    return { error: "An account with this email already exists." };
+  }
+
+  const created: StoredCitizen = {
+    id: `cit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    username,
+    email: email || undefined,
+    phone: phone || undefined,
+    kebele: kebele || undefined,
+    password: input.password,
+    createdAt: new Date().toISOString(),
+  };
+  saveCitizens([created, ...citizens]);
+  const pub = toPublicCitizen(created);
+  setCitizenSession(pub);
+  return { citizen: pub };
+}
+
+export async function citizenLogin(
+  identifier: string,
+  password: string
+): Promise<{ citizen?: CitizenAccount; error?: string }> {
+  await wait(100);
+  const needle = identifier.trim().toLowerCase();
+  if (!needle || !password) return { error: "Enter your username or email and password." };
+  const match = loadCitizens().find(
+    (c) =>
+      (c.username.toLowerCase() === needle || (c.email && c.email.toLowerCase() === needle)) &&
+      c.password === password
+  );
+  if (!match) return { error: "Wrong username or password." };
+  const pub = toPublicCitizen(match);
+  setCitizenSession(pub);
+  return { citizen: pub };
 }

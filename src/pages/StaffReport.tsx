@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { analyzeReportUrgency, pickBestWorkerForReport } from "../ai/reportTriage";
 import {
   createProviderTask,
   getSession,
@@ -75,6 +76,7 @@ export default function StaffReport() {
 
   // Provider worker dispatch & completion report integration
   const [orgWorkers, setOrgWorkers] = useState<WorkerWithStats[]>([]);
+  const [allOrgTasks, setAllOrgTasks] = useState<WorkerTask[]>([]);
   const [linkedTasks, setLinkedTasks] = useState<WorkerTask[]>([]);
   const [linkedWorkerReports, setLinkedWorkerReports] = useState<ProviderWorkerReport[]>([]);
   const [selectedWorkerId, setSelectedWorkerId] = useState("");
@@ -94,6 +96,7 @@ export default function StaffReport() {
       listOrgWorkerCompletionReports(session),
     ]);
     setOrgWorkers(wList);
+    setAllOrgTasks(tList);
     setSelectedWorkerId((prev) => prev || wList[0]?.id || "");
     setLinkedTasks(tList.filter((item) => item.reportRef === id));
     setLinkedWorkerReports(wrList.filter((item) => item.reportRef === id));
@@ -152,6 +155,44 @@ export default function StaffReport() {
     await loadProviderExtras();
   };
 
+  const handleAiAutoAssignWorker = async () => {
+    if (!session || !r) return;
+    setAssignStatusMsg("");
+    const aiReport = analyzeReportUrgency(r);
+    const { pick, blockerReason } = pickBestWorkerForReport(orgWorkers, allOrgTasks, r);
+    if (!pick) {
+      setAssignStatusMsg(
+        blockerReason || "AI could not auto-assign: no worker is on duty with finished previous work."
+      );
+      return;
+    }
+
+    const res = await createProviderTask(session, {
+      title: `Resolve ${r.id}: ${r.area}`,
+      description: assignNote.trim() || r.description,
+      reportRef: r.id,
+      area: r.area,
+      lat: r.lat,
+      lng: r.lng,
+      category: r.category,
+      shift: pick.worker.shift,
+      assignedToId: pick.worker.id,
+      priority: aiReport.priority,
+      dueDate: new Date(Date.now() + aiReport.recommendedDueHours * 3600 * 1000).toISOString(),
+    });
+    if (typeof res === "string") {
+      setAssignStatusMsg(res);
+      return;
+    }
+    setSelectedWorkerId(pick.worker.id);
+    setAssignPriority(aiReport.priority);
+    setAssignNote("");
+    setAssignStatusMsg(
+      `AI auto-assigned to ${pick.worker.name} (${pick.reason}; priority: ${aiReport.priority}).`
+    );
+    await loadProviderExtras();
+  };
+
   if (!session) return <p>{t("Please")} <Link className="link" to="/staff">{t("sign in")}</Link> {t("first.")}</p>;
   if (session.role === "worker") {
     return <p>{t("This page is not available for workers.")} <Link className="link" to="/staff/worker">{t("Go to my dashboard")}</Link></p>;
@@ -177,6 +218,7 @@ export default function StaffReport() {
   const otherOrgs = orgs.filter((o) => o.id !== r.orgId && o.category === r.category);
   const willUnassign = Boolean(currentOrg && category !== r.category && currentOrg.category !== category);
   const matching = orgs.filter((o) => o.category === r.category);
+  const aiAssessment = analyzeReportUrgency(r);
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr]">
@@ -188,6 +230,32 @@ export default function StaffReport() {
           {categoryLabel(r.category)} - {r.area}
           {reportedAs && <span className="ml-3 font-medium text-signal">{t("Reporter chose {{category}}", { category: categoryLabel(reportedAs) })}</span>}
         </p>
+        <div
+          className={`mt-4 rounded-xl border p-3.5 text-xs ${
+            aiAssessment.isUrgent
+              ? "border-alert/35 bg-alert-soft/50 text-ink"
+              : "border-line bg-paper text-ink"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 font-bold">
+              <span
+                aria-hidden
+                className={`h-2 w-2 rounded-full ${
+                  aiAssessment.isUrgent ? "animate-pulse bg-alert" : "bg-civic"
+                }`}
+              />
+              AI Urgency Assessment:{" "}
+              <span className={aiAssessment.isUrgent ? "text-alert" : "text-civic-dark"}>
+                {aiAssessment.isUrgent ? "Urgent issue" : "Not urgent"}
+              </span>
+            </span>
+            <span className="font-mono font-semibold text-muted">
+              Urgency score: {aiAssessment.score}/100 ({aiAssessment.priority})
+            </span>
+          </div>
+          <p className="mt-1 text-muted">{aiAssessment.reasons[0]}</p>
+        </div>
         <p className="mt-4 max-w-prose">{r.description}</p>
         {r.photoData ? (
           <figure className="mt-4">
@@ -374,6 +442,23 @@ export default function StaffReport() {
               <p className="mt-1 text-xs text-muted">
                 Dispatch this report as a field task to a worker in your organization.
               </p>
+
+              <div className="mt-3 rounded-xl border border-civic/30 bg-civic-soft/40 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-ink">AI Smart Auto-Assign</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleAiAutoAssignWorker()}
+                    disabled={orgWorkers.length === 0}
+                    className="btn btn-primary btn-sm"
+                  >
+                    AI Auto-Assign Worker
+                  </button>
+                </div>
+                <p className="mt-1 text-muted">
+                  Checks which worker is On Duty / In Field and has finished previous assigned work before assigning.
+                </p>
+              </div>
 
               {linkedTasks.length > 0 && (
                 <ul className="mt-3 space-y-1.5">

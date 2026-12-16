@@ -1,6 +1,11 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  analyzeReportUrgency,
+  evaluateWorkerReadiness,
+  pickBestWorkerForReport,
+} from "../../ai/reportTriage";
+import {
   createProviderTask,
   getSession,
   listProviderTasks,
@@ -104,6 +109,12 @@ export function ProviderTasksPage() {
 
   const selectedWorker = activeWorkers.find((w) => w.id === form.assignedToId);
   const selectedCitizenReport = reports.find((r) => r.id === form.reportRef);
+  const selectedReportAi = selectedCitizenReport ? analyzeReportUrgency(selectedCitizenReport) : null;
+  const workerReadiness = useMemo(
+    () => evaluateWorkerReadiness(workers, tasks ?? [], selectedCitizenReport),
+    [workers, tasks, selectedCitizenReport]
+  );
+  const selectedReadiness = workerReadiness.find((r) => r.worker.id === form.assignedToId);
 
   const filteredTasks = useMemo(() => {
     const list = tasks ?? [];
@@ -145,6 +156,7 @@ export function ProviderTasksPage() {
       setPinPos(null);
       return;
     }
+    const ai = analyzeReportUrgency(cr);
     setPinPos(cr.lat !== undefined && cr.lng !== undefined ? { lat: cr.lat, lng: cr.lng } : null);
     setForm((f) => ({
       ...f,
@@ -152,8 +164,82 @@ export function ProviderTasksPage() {
       title: `Resolve ${cr.id}: ${cr.area}`,
       description: cr.description,
       area: cr.area,
-      priority: cr.status === "returned" ? "urgent" : f.priority,
+      priority: ai.priority,
     }));
+  };
+
+  const handleAiPickAndAssign = async () => {
+    setFormError("");
+    const { pick, blockerReason } = pickBestWorkerForReport(
+      workers,
+      tasks ?? [],
+      selectedCitizenReport
+    );
+    if (!pick) {
+      setFormError(
+        blockerReason ||
+          "No worker is currently On Duty with finished previously assigned work."
+      );
+      return;
+    }
+
+    const ai = selectedCitizenReport ? analyzeReportUrgency(selectedCitizenReport) : null;
+    const targetTitle =
+      form.title.trim() ||
+      (selectedCitizenReport ? `Resolve ${selectedCitizenReport.id}: ${selectedCitizenReport.area}` : "");
+    if (!targetTitle) {
+      setForm((f) => ({
+        ...f,
+        assignedToId: pick.worker.id,
+        shift: pick.worker.shift || f.shift,
+        area: f.area || pick.worker.kebele || "",
+        priority: ai?.priority ?? f.priority,
+      }));
+      pushToast("info", `AI selected ${pick.worker.name}: ${pick.reason}. Enter task title to assign.`);
+      return;
+    }
+
+    setBusy(true);
+    const dueIso =
+      form.dueDate
+        ? new Date(form.dueDate).toISOString()
+        : ai
+          ? new Date(Date.now() + ai.recommendedDueHours * 3600 * 1000).toISOString()
+          : null;
+    const res = await createProviderTask(session, {
+      title: targetTitle,
+      description: form.description || selectedCitizenReport?.description || "",
+      reportRef: form.reportRef,
+      area: form.area || selectedCitizenReport?.area || pick.worker.kebele || "",
+      lat: pinPos?.lat ?? selectedCitizenReport?.lat,
+      lng: pinPos?.lng ?? selectedCitizenReport?.lng,
+      category: selectedCitizenReport?.category,
+      shift: pick.worker.shift || form.shift,
+      assignedToId: pick.worker.id,
+      priority: ai?.priority ?? form.priority,
+      dueDate: dueIso,
+    });
+    setBusy(false);
+    if (typeof res === "string") {
+      setFormError(res);
+      return;
+    }
+    pushToast(
+      "success",
+      `AI auto-assigned "${res.title}" to ${res.assignedToName} (${pick.reason}).`
+    );
+    setPinPos(null);
+    setShowMapPicker(false);
+    setForm((f) => ({
+      ...f,
+      title: "",
+      description: "",
+      reportRef: "",
+      area: "",
+      priority: "medium",
+      dueDate: "",
+    }));
+    await load();
   };
 
   const handleWorkerChange = (workerId: string) => {
@@ -363,16 +449,25 @@ export function ProviderTasksPage() {
                 <option value="">None (direct task)</option>
                 {reports
                   .filter((r) => r.status !== "closed")
-                  .map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.id} — {r.area} ({r.status.replace("_", " ")})
-                    </option>
-                  ))}
+                  .map((r) => {
+                    const ai = analyzeReportUrgency(r);
+                    return (
+                      <option key={r.id} value={r.id}>
+                        {r.id} — {r.area} [{ai.isUrgent ? "AI: Urgent" : "AI: Not urgent"}] ({r.status.replace("_", " ")})
+                      </option>
+                    );
+                  })}
               </select>
 
-              {selectedCitizenReport && (
-                <div className="mt-2.5 rounded-xl border border-civic/30 bg-civic-soft/30 p-3 text-xs">
-                  <p className="font-semibold text-ink">{selectedCitizenReport.area}</p>
+              {selectedCitizenReport && selectedReportAi && (
+                <div className={`mt-2.5 rounded-xl border p-3 text-xs ${selectedReportAi.isUrgent ? "border-alert/35 bg-alert-soft/45" : "border-civic/30 bg-civic-soft/30"}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-ink">{selectedCitizenReport.area}</p>
+                    <span className={`pill ${selectedReportAi.isUrgent ? "bg-alert-soft text-alert" : "bg-surface text-civic-dark"}`}>
+                      AI: {selectedReportAi.verdictLabel} ({selectedReportAi.score}%)
+                    </span>
+                  </div>
+                  <p className="mt-1 font-medium text-ink">{selectedReportAi.reasons[0]}</p>
                   <p className="mt-0.5 line-clamp-2 text-muted">
                     {selectedCitizenReport.description}
                   </p>
@@ -386,6 +481,23 @@ export function ProviderTasksPage() {
                 </div>
               )}
 
+              <div className="mt-3 rounded-xl border border-civic/30 bg-civic-soft/35 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-ink">AI Auto-Assign Assistant</span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleAiPickAndAssign()}
+                    className="btn btn-primary btn-sm"
+                  >
+                    AI Auto-Assign
+                  </button>
+                </div>
+                <p className="mt-1 text-muted">
+                  Picks an On-Duty worker who has finished previous work and sets urgency priority automatically.
+                </p>
+              </div>
+
               <label htmlFor="pt-worker" className="mt-3 block text-xs font-semibold">
                 Assign to worker
               </label>
@@ -395,21 +507,36 @@ export function ProviderTasksPage() {
                 onChange={(e) => handleWorkerChange(e.target.value)}
                 className="input mt-1 text-sm"
               >
-                {activeWorkers.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name} · {DUTY_TEXT[w.availability ?? "on_duty"]}
-                    {w.kebele ? ` · ${w.kebele}` : ""}
-                  </option>
-                ))}
+                {activeWorkers.map((w) => {
+                  const rCheck = workerReadiness.find((item) => item.worker.id === w.id);
+                  const aiTag = rCheck?.isEligibleForAutoAssign
+                    ? "Ready (Finished prior work)"
+                    : rCheck?.state === "busy"
+                      ? `Busy (${rCheck.unfinishedTasksCount} active)`
+                      : "Not on duty";
+                  return (
+                    <option key={w.id} value={w.id}>
+                      {w.name} · {DUTY_TEXT[w.availability ?? "on_duty"]} · {aiTag}
+                      {w.kebele ? ` · ${w.kebele}` : ""}
+                    </option>
+                  );
+                })}
               </select>
 
               {selectedWorker && (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2 text-xs">
-                  <AvailabilityBadge availability={selectedWorker.availability ?? "on_duty"} />
-                  <span className="text-muted">
-                    {selectedWorker.shift || "Day shift"}
-                    {selectedWorker.kebele ? ` · ${selectedWorker.kebele}` : ""}
-                  </span>
+                <div className="mt-2 space-y-1 rounded-lg bg-paper px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <AvailabilityBadge availability={selectedWorker.availability ?? "on_duty"} />
+                    <span className="text-muted">
+                      {selectedWorker.shift || "Day shift"}
+                      {selectedWorker.kebele ? ` · ${selectedWorker.kebele}` : ""}
+                    </span>
+                  </div>
+                  {selectedReadiness && (
+                    <p className={`font-medium ${selectedReadiness.isEligibleForAutoAssign ? "text-civic-dark" : "text-signal"}`}>
+                      AI check: {selectedReadiness.reason}
+                    </p>
+                  )}
                 </div>
               )}
 

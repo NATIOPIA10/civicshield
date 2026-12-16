@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { getCitizenSession } from "../api/client";
 import ChatWidget from "./ChatWidget";
 import { PAD } from "../layoutClasses";
 import { Icon, Logo } from "./icons";
@@ -16,6 +17,7 @@ export default function PublicLayout() {
   const { t } = useTranslation("public");
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
+  const citizen = getCitizenSession();
   useEffect(() => { setOpen(false); window.scrollTo?.(0, 0); }, [pathname]);
 
   return (
@@ -39,7 +41,11 @@ export default function PublicLayout() {
               <NavLink to="/" end className={navLink}>{t("Home")}</NavLink>
               <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
               <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
-              <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
+              {citizen ? (
+                <NavLink to="/citizen" className={navLink}>{citizen.name}</NavLink>
+              ) : (
+                <NavLink to="/staff" className={navLink}>{t("Sign in / Sign up")}</NavLink>
+              )}
               <Link to="/report" className="btn btn-primary btn-sm ml-2">{t("Report an issue")}</Link>
             </nav>
 
@@ -68,7 +74,11 @@ export default function PublicLayout() {
               <NavLink to="/" end className={(p) => `${navLink(p)} py-3`}>{t("Home")}</NavLink>
               <NavLink to="/issues" className={(p) => `${navLink(p)} py-3`}>{t("Public issues")}</NavLink>
               <NavLink to="/track" className={(p) => `${navLink(p)} py-3`}>{t("Track a report")}</NavLink>
-              <NavLink to="/staff" className={(p) => `${navLink(p)} py-3`}>{t("Staff sign in")}</NavLink>
+              {citizen ? (
+                <NavLink to="/citizen" className={(p) => `${navLink(p)} py-3`}>{citizen.name}</NavLink>
+              ) : (
+                <NavLink to="/staff" className={(p) => `${navLink(p)} py-3`}>{t("Sign in / Sign up")}</NavLink>
+              )}
               <Link to="/report" className="btn btn-primary mt-2 w-full">{t("Report an issue")}</Link>
             </div>
           </nav>
@@ -102,7 +112,8 @@ export default function PublicLayout() {
           <nav aria-label={t("For staff")}>
             <p className="text-sm font-semibold">{t("For staff")}</p>
             <ul className="mt-3 grid gap-2 text-sm">
-              <li><Link className="link" to="/staff">{t("Staff sign in")}</Link></li>
+              <li><Link className="link" to="/staff">{t("Sign in / Sign up")}</Link></li>
+              <li><Link className="link" to="/citizen">{t("Citizen account")}</Link></li>
             </ul>
           </nav>
         </div>

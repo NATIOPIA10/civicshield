@@ -1,6 +1,6 @@
 import { FormEvent, ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { submitReport } from "../api/client";
+import { getCitizenSession, submitReport } from "../api/client";
 import { CATEGORY_ICON, Icon } from "../components/icons";
 import LocationPicker from "../components/LocationPicker";
 import PhotoUpload, { PhotoValue } from "../components/PhotoUpload";
@@ -207,7 +207,7 @@ const [recognition, setRecognition] = useState<SpeechRecognitionLike | null>(nul
     : voiceLanguage === "om-ET"
       ? "Dhaggeeffachaa jira... Maayikirofoonii keessanitti ifatti dubbadhaa."
       : voiceLanguage === "drs-ET"
-        ? "Listening..."
+        ? "Macciishshanni hee'ra... Maayikirofooneera xummaanni hasaawi."
         : "Listening... Speak clearly into your microphone."
 );
     } catch {
@@ -269,6 +269,9 @@ const [recognition, setRecognition] = useState<SpeechRecognitionLike | null>(nul
           <div className="mt-8 flex flex-wrap gap-3">
             <Link to={`/track?id=${encodeURIComponent(done.reportId)}`} className="btn btn-primary">{t("Track this report")}</Link>
             <Link to="/issues" className="btn btn-secondary">{t("See public issues")}</Link>
+            {getCitizenSession() && (
+              <Link to="/citizen" className="btn btn-ghost">{t("My saved reports")}</Link>
+            )}
           </div>
         </div>
       </div>

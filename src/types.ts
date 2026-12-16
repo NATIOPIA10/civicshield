@@ -140,6 +140,7 @@ export interface StaffUser {
   kebele?: string;
   isActive?: boolean;
   mustChangePassword?: boolean;
+  visiblePassword?: string;
   createdAt?: string;
   lastLogin?: string | null;
 }
@@ -304,12 +305,12 @@ export interface AuditLogEntry {
   createdAt: string;
 }
 
-/** Starting organizations for the mock. Replace with real institutions after requirements gathering. */
+/** Dilla City municipal utility & infrastructure organizations. */
 export const ORGS: Organization[] = [
-  { id: "electric", name: "Electric utility (sample)", category: "electricity" },
-  { id: "water", name: "Water utility (sample)", category: "water" },
-  { id: "telecom", name: "Telecom provider (sample)", category: "telecom" },
-  { id: "roads", name: "Roads and construction office (sample)", category: "infrastructure" },
+  { id: "electric", name: "Dilla Electric Utility", category: "electricity" },
+  { id: "water", name: "Dilla Water Utility", category: "water" },
+  { id: "telecom", name: "Dilla Telecom Office", category: "telecom" },
+  { id: "roads", name: "Dilla Roads & Construction Office", category: "infrastructure" },
 ];
 
 export interface StaffSession {
@@ -432,4 +433,22 @@ export interface ProviderNotification {
   createdAt: string;
   relatedTaskId?: string | null;
   relatedReportId?: string | null;
+}
+
+export interface CitizenAccount {
+  id: string;
+  name: string;
+  username: string;
+  email?: string;
+  phone?: string;
+  kebele?: string;
+  createdAt: string;
+}
+
+export interface CitizenSavedReport {
+  reportId: string;
+  trackingCode: string;
+  category: CategoryId;
+  area: string;
+  createdAt: string;
 }
