@@ -43,9 +43,11 @@ class Report(models.Model):
     )
 
     tracking_code_hash = models.CharField(max_length=64, unique=True)
-    hide_photo = models.BooleanField(default=False)
-    hide_location = models.BooleanField(default=False)
-    hide_evidence = models.BooleanField(default=False)
+    hide_photo = models.BooleanField(default=True)
+    hide_location = models.BooleanField(default=True)
+    hide_description = models.BooleanField(default=True)
+    hide_area = models.BooleanField(default=True)
+    hide_evidence = models.BooleanField(default=True)
 
     status = models.CharField(
         max_length=30,

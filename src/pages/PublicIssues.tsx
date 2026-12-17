@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Icon } from "../components/icons";
 import IssueCard, { GROUP_LABEL } from "../components/IssueCard";
 import IssueStats from "../components/IssueStats";
-import { PageHeader } from "../components/ui";
+import { LoadingState, PageHeader } from "../components/ui";
 import { CATEGORIES, CategoryId, IssueGroup } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { usePublicIssues } from "../usePublicIssues";
@@ -20,7 +20,7 @@ export default function PublicIssues() {
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(PAGE);
 
-  if (!data) return <p className="text-muted">{t("Loading...")}</p>;
+  if (!data) return <LoadingState label={t("Loading public reports...")} />;
 
   const q = query.trim().toLowerCase();
   const rows = data.issues.filter(
@@ -38,7 +38,7 @@ export default function PublicIssues() {
     <div>
       <PageHeader
         title={t("Reported and solved issues in Dilla")}
-        subtitle={t("Every problem reported through CivicShield appears here after the city administration has reviewed it, and stays until it is solved. Each issue is shown with its photo and a map link to its location, and once solved, a photo of the finished repair, unless the administration has hidden them to protect someone's privacy. Names and phone numbers are never asked for or shown.")}
+        subtitle={t("Only reports accepted by the City Administration appear here. Descriptions, location details, photos, exact map pins, and repair evidence remain private unless an authorized administrator approves them for public display after privacy review.")}
       />
 
       <IssueStats stats={data.stats} />

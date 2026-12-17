@@ -92,7 +92,7 @@ export default function Home() {
 
   return (
     <div className="animate-enter">
-      <section className={`relative overflow-hidden border-b border-line bg-gradient-to-br from-civic-soft via-surface to-surface py-10 sm:py-14 md:py-20 ${PAD}`}>
+      <section className={`relative overflow-hidden border-b border-line bg-gradient-to-br from-navy-soft via-surface to-surface py-10 sm:py-14 md:py-20 ${PAD}`}>
         <div className="grid items-center gap-10 lg:grid-cols-[1.25fr_1fr] lg:gap-12">
           <div>
             <div className="inline-flex items-center gap-2.5 rounded-full border border-line bg-surface px-3.5 py-1.5 shadow-sm">

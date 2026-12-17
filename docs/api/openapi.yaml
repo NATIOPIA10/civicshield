@@ -4,8 +4,8 @@ info:
   version: 0.1.0
   description: |
     Contract between the CivicShield frontend (React) and backend (Django REST Framework).
-    Derived from the frontend's mock API layer (src/api/client.ts). Freeze this before backend work starts;
-    change it deliberately and update both sides together.
+    Public citizen routes are mounted at the root; staff and workflow routes are mounted under /api.
+    Keep the frontend client and Django URL configuration synchronized with this contract.
 
     Conventions
     - All JSON uses camelCase. Dates are ISO 8601 UTC strings.
@@ -14,7 +14,7 @@ info:
       404 = not found (or not visible to you), 409 = action not allowed at the report's current step,
       429 = too many requests.
 servers:
-  - url: http://localhost:8000/api
+  - url: http://localhost:8000
 tags:
   - name: Public
   - name: Auth
@@ -41,6 +41,8 @@ paths:
               schema: { $ref: '#/components/schemas/ReportCreated' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503':
+          description: Photo upload is unavailable because private storage is not configured.
 
   /public/reports/track:
     post:
@@ -56,7 +58,7 @@ paths:
             schema: { $ref: '#/components/schemas/TrackRequest' }
       responses:
         '200':
-          description: Approved public information only
+          description: Citizen-visible report progress after credential verification
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PublicReportView' }
@@ -131,7 +133,7 @@ paths:
               schema: { $ref: '#/components/schemas/PublicIssues' }
         '400': { $ref: '#/components/responses/ValidationError' }
 
-  /auth/login:
+  /api/auth/login:
     post:
       tags: [Auth]
       summary: Staff sign in
@@ -160,7 +162,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
-  /auth/refresh:
+  /api/auth/refresh:
     post:
       tags: [Auth]
       summary: Get a new access token
@@ -185,7 +187,7 @@ paths:
                   access: { type: string }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
-  /auth/me:
+  /api/auth/me:
     get:
       tags: [Auth]
       summary: Current staff user
@@ -198,7 +200,7 @@ paths:
               schema: { $ref: '#/components/schemas/StaffUser' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
-  /staff/reports:
+  /api/staff/reports:
     get:
       tags: [Staff]
       summary: List reports
@@ -225,7 +227,7 @@ paths:
                     items: { $ref: '#/components/schemas/StaffReport' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
-  /staff/reports/{id}:
+  /api/staff/reports/{id}:
     get:
       tags: [Staff]
       summary: Get one report
@@ -242,7 +244,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
-  /staff/reports/{id}/actions:
+  /api/staff/reports/{id}/actions:
     post:
       tags: [Staff]
       summary: Perform a workflow action
@@ -270,7 +272,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
-  /staff/reports/{id}/resolution:
+  /api/staff/reports/{id}/resolution:
     post:
       tags: [Staff]
       summary: Provider submits action taken and evidence
@@ -299,7 +301,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
-  /staff/dashboard/stats:
+  /api/staff/dashboard/stats:
     get:
       tags: [Dashboard]
       summary: Aggregate figures (administrators only)
@@ -317,7 +319,7 @@ paths:
               schema: { $ref: '#/components/schemas/Stats' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
-  /staff/dashboard/map-points:
+  /api/staff/dashboard/map-points:
     get:
       tags: [Dashboard]
       summary: Report locations for the map (administrators only)
@@ -336,7 +338,7 @@ paths:
                 items: { $ref: '#/components/schemas/MapPoint' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
-  /admin/organizations:
+  /api/admin/organizations:
     get:
       tags: [Admin]
       summary: List organizations (frontend screen not built yet)
@@ -368,7 +370,7 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
-  /admin/users:
+  /api/admin/users:
     get:
       tags: [Admin]
       summary: List staff accounts (frontend screen not built yet)
@@ -480,10 +482,11 @@ components:
 
     ReportCreated:
       type: object
-      required: [reportId, trackingCode]
+      required: [reportId, trackingCode, submittedAt]
       properties:
         reportId: { type: string, example: CS-2026-0001 }
         trackingCode: { type: string, example: 'K7M2-9QXP', description: 'Shown only once. Never returned again.' }
+        submittedAt: { type: string, format: date-time }
 
     TrackRequest:
       type: object
@@ -503,28 +506,35 @@ components:
 
     PublicReportView:
       type: object
-      description: The ONLY report shape a citizen can receive. No notes, no organization, no staff names, no coordinates beyond what the citizen submitted.
-      required: [id, category, description, area, submittedAt, statusLabel, isResolved, timeline, feedbackGiven]
+      description: Report progress shown only after a valid tracking credential. Never includes tracking credentials, internal notes, or exact coordinates. Evidence is a short-lived signed URL returned only after resolution approval.
+      required: [id, category, status, description, area, submittedAt, lastUpdatedAt, statusLabel, organizationName, isResolved, timeline, resolutionDate, evidenceUrl, feedbackGiven]
       properties:
         id: { type: string }
         category: { $ref: '#/components/schemas/Category' }
+        status: { $ref: '#/components/schemas/Status' }
         description: { type: string }
         area: { type: string }
         submittedAt: { type: string, format: date-time }
+        lastUpdatedAt: { type: string, format: date-time }
         statusLabel: { type: string, example: Work in progress }
+        organizationName: { type: string, nullable: true }
         isResolved: { type: boolean }
         timeline:
           type: array
           items:
             type: object
-            required: [label, at]
+            required: [status, label, at, description]
             properties:
+              status: { $ref: '#/components/schemas/Status' }
               label: { type: string }
               at: { type: string, format: date-time }
+              description: { type: string }
         resolution:
           type: string
           nullable: true
           description: The approved resolution text. Present only once the report is closed.
+        resolutionDate: { type: string, format: date-time, nullable: true }
+        evidenceUrl: { type: string, format: uri, nullable: true, description: Short-lived signed URL for approved completion evidence. }
         categoryChanged: { type: boolean, description: 'True while the category differs from what the reporter chose. The frontend shows Updated by the city administration. The reason is never included.' }
         feedbackGiven: { type: boolean }
 
@@ -640,9 +650,11 @@ components:
               status: { $ref: '#/components/schemas/Status' }
               at: { type: string, format: date-time }
         orgId: { type: string, nullable: true }
-        hidePhoto: { type: boolean, description: 'True when the administrator hid the photo from the public page' }
-        hideLocation: { type: boolean, description: 'True when the administrator hid the location from the public page' }
-        hideEvidence: { type: boolean, description: 'True when the administrator hid the repair photo from the public page' }
+        hidePhoto: { type: boolean, default: true, description: 'Private by default; true until an administrator approves the photo after privacy review' }
+        hideLocation: { type: boolean, default: true, description: 'Exact coordinates are private by default; true until an administrator approves publication' }
+        hideDescription: { type: boolean, default: true, description: 'Private by default; true until an administrator approves the description after privacy review' }
+        hideArea: { type: boolean, default: true, description: 'Location description is private by default; true until an administrator approves it' }
+        hideEvidence: { type: boolean, default: true, description: 'Repair evidence is private by default; true until an administrator approves it' }
         notes:
           type: array
           items:
@@ -679,9 +691,11 @@ components:
         category: { allOf: [{ $ref: '#/components/schemas/Category' }], description: 'Required when type is change_category' }
         reason: { type: string, description: 'Required when type is return, and when type is change_category (at least 5 characters, saved in the internal notes and never shown to the citizen)' }
         text: { type: string, description: 'Required when type is note' }
-        hidePhoto: { type: boolean, description: 'Required when type is set_visibility. Hides the photo from the public issues page.' }
-        hideLocation: { type: boolean, description: 'Required when type is set_visibility. Hides the coordinates from the public issues page.' }
-        hideEvidence: { type: boolean, description: 'Optional with set_visibility. Hides the provider repair photo from the public issues page. Left unchanged when omitted.' }
+        hidePhoto: { type: boolean, description: 'With set_visibility, true keeps the photo private; false requires admin privacy approval.' }
+        hideLocation: { type: boolean, description: 'With set_visibility, true keeps exact coordinates private; false requires admin privacy approval.' }
+        hideDescription: { type: boolean, description: 'With set_visibility, true keeps the description private; false requires admin privacy approval.' }
+        hideArea: { type: boolean, description: 'With set_visibility, true keeps the location description private; false requires admin privacy approval.' }
+        hideEvidence: { type: boolean, description: 'With set_visibility, true keeps repair evidence private; false requires admin privacy approval.' }
 
     MapPoint:
       type: object

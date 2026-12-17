@@ -5,6 +5,7 @@ Django settings for CivicShield project.
 from pathlib import Path
 from datetime import timedelta
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 
 # =====================================================
@@ -23,21 +24,32 @@ env = environ.Env(
 )
 
 environ.Env.read_env(BASE_DIR / ".env")
-TRACKING_CODE_SECRET = env("TRACKING_CODE_SECRET")
-SUPABASE_URL = env("SUPABASE_URL")
-SUPABASE_SECRET_KEY = env("SUPABASE_SECRET_KEY")
+DEVELOPMENT_SECRET_KEY = "django-insecure-development-key-change-before-production"
+SECRET_KEY = env("SECRET_KEY", default=DEVELOPMENT_SECRET_KEY)
+DEBUG = env("DEBUG", default=True)
+TRACKING_CODE_SECRET = env("TRACKING_CODE_SECRET", default="").strip()
+if not SECRET_KEY:
+    raise ImproperlyConfigured("Set SECRET_KEY before starting Django.")
+if not DEBUG:
+    if not SECRET_KEY or SECRET_KEY in {
+        DEVELOPMENT_SECRET_KEY,
+        "replace-with-a-long-random-secret-key",
+    }:
+        raise ImproperlyConfigured(
+            "Set a unique SECRET_KEY before running with DEBUG=False."
+        )
+    if not TRACKING_CODE_SECRET or TRACKING_CODE_SECRET == SECRET_KEY:
+        raise ImproperlyConfigured(
+            "Set a distinct TRACKING_CODE_SECRET before running with DEBUG=False."
+        )
+TRACKING_CODE_SECRET = TRACKING_CODE_SECRET or SECRET_KEY
+SUPABASE_URL = env("SUPABASE_URL", default="")
+SUPABASE_SECRET_KEY = env("SUPABASE_SECRET_KEY", default="")
 
 
 # =====================================================
 # SECURITY SETTINGS
 # =====================================================
-
-SECRET_KEY = env(
-    "SECRET_KEY",
-    default="django-insecure-development-key-change-before-production",
-)
-
-DEBUG = env("DEBUG", default=True)
 
 ALLOWED_HOSTS = env.list(
     "ALLOWED_HOSTS",
@@ -327,17 +339,15 @@ SPECTACULAR_SETTINGS = {
 
 CORS_ALLOW_CREDENTIALS = True
 
-CORS_ALLOWED_ORIGINS = [
-
-    "http://localhost:5173",
-
-    "http://127.0.0.1:5173",
-
-    "http://localhost:4173",
-
-    "http://127.0.0.1:4173",
-
-]
+CORS_ALLOWED_ORIGINS = env.list(
+    "CORS_ALLOWED_ORIGINS",
+    default=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+    ],
+)
 
 
 # =====================================================

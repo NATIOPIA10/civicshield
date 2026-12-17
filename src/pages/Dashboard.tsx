@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { devSeedDemoReports, getAdminWorkersSummary, getSession, listAllReportsForDashboard } from "../api/client";
 import { OVERDUE_DAYS, computeStats } from "../analytics";
@@ -12,6 +12,7 @@ import { usePageTitle } from "../usePageTitle";
 import { useOrganizations } from "../useOrganizations";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { Alert, EmptyState, LoadingState } from "../components/ui";
 
 const fmt = (n: number | null, unit: string, t: TFunction<"staff">, digits = 1) =>
   n === null ? t("No data yet") : `${n.toFixed(digits)} ${t(unit)}`;
@@ -34,15 +35,32 @@ function Panel({ title, action, className = "", children }: { title: string; act
 export default function Dashboard() {
   const { t } = useTranslation("staff");
   usePageTitle(t("Dashboard"));
-  const session = getSession();
+  const [session] = useState(getSession);
   const { orgs } = useOrganizations();
   const [reports, setReports] = useState<Report[] | null>(null);
   const [workerSummary, setWorkerSummary] = useState<AdminWorkersSummary | null>(null);
-  useEffect(() => {
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  const refresh = useCallback(async () => {
     if (!session) return;
-    listAllReportsForDashboard(session).then(setReports);
-    getAdminWorkersSummary(session).then(setWorkerSummary);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    setLoading(true);
+    setLoadError("");
+    try {
+      const reportList = await listAllReportsForDashboard(session);
+      setReports(reportList);
+      const summary = await getAdminWorkersSummary(session);
+      setWorkerSummary(summary);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : t("Could not load dashboard data."));
+    } finally {
+      setLoading(false);
+    }
+  }, [session, t]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const [range, setRange] = useState("all");
   const [cat, setCat] = useState<CategoryId | "all">("all");
@@ -61,7 +79,18 @@ export default function Dashboard() {
   if (!session || session.role !== "admin") {
     return <p>{t("The dashboard is for city administrators.")} <Link className="link" to="/staff">{t("Sign in")}</Link></p>;
   }
-  if (!reports || !filtered || !stats) return <p className="text-muted">{t("Loading...")}</p>;
+  if (loading && !reports) return <LoadingState label={t("Loading dashboard data...")} />;
+  if (!reports && loadError) {
+    return (
+      <div className="max-w-2xl">
+        <Alert tone="error" role="alert">{loadError}</Alert>
+        <button type="button" onClick={() => void refresh()} className="btn btn-primary mt-4">
+          {t("Try again")}
+        </button>
+      </div>
+    );
+  }
+  if (!reports || !filtered || !stats) return <LoadingState label={t("Loading dashboard data...")} />;
 
   const count = (list: Status[]) => list.reduce((n, s) => n + (stats.byStatus[s] ?? 0), 0);
   const closed = stats.byStatus.closed ?? 0;
@@ -76,15 +105,23 @@ export default function Dashboard() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight md:text-4xl">{t("Dashboard")}</h1>
-          <p className="mt-1 text-muted">{t("Track how reports are moving and where help is needed.")}</p>
+          <p className="text-sm font-semibold text-civic">{t("City Administrator")}</p>
+          <h1 className="mt-1 text-3xl font-bold tracking-tight md:text-4xl">{t("Welcome back, {{name}}", { name: session.name })}</h1>
+          <p className="mt-1 text-muted">{t("Here is the latest view of reports and service delivery.")}</p>
         </div>
-        {import.meta.env.DEV && (
-          <button onClick={async () => { await devSeedDemoReports(); setReports(await listAllReportsForDashboard(session)); }} className="text-xs text-muted underline">
-            {t("Dev only: add 24 sample reports")}
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={() => void refresh()} disabled={loading} className="btn btn-secondary btn-sm">
+            <Icon name="chart" className={`h-4 w-4 ${loading ? "animate-pulse" : ""}`} />
+            {loading ? t("Refreshing...") : t("Refresh")}
           </button>
-        )}
+          {import.meta.env.DEV && (
+            <button onClick={async () => { await devSeedDemoReports(); await refresh(); }} className="text-xs text-muted underline">
+              {t("Dev only: add 24 sample reports")}
+            </button>
+          )}
+        </div>
       </div>
+      {loadError && <div className="mt-4"><Alert tone="error" role="alert">{loadError} <button type="button" onClick={() => void refresh()} className="ml-2 font-semibold underline">{t("Try again")}</button></Alert></div>}
 
       {reports.length > 0 && (
         <div className="mt-6 flex flex-wrap items-end gap-x-4 gap-y-3">
@@ -119,14 +156,20 @@ export default function Dashboard() {
       )}
 
       {stats.total === 0 ? (
-        <p className="mt-8 text-muted">{reports.length === 0 ? t("No reports yet. Submitted reports will appear here.") : t("No reports match these filters.")}</p>
+        <div className="mt-6">
+          <EmptyState
+            title={reports.length === 0 ? t("No reports yet") : t("No reports match these filters")}
+            description={reports.length === 0 ? t("Submitted reports will appear here when citizens report issues.") : t("Change or clear the date, category, or organization filters.")}
+          />
+        </div>
       ) : (
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-12">
-          <dl className="grid gap-4 md:col-span-2 md:grid-cols-2 xl:col-span-12 xl:grid-cols-4">
-            <StatCard hero label={t("Total reports")} value={String(stats.total)} hint={t("Everything in this view")} to="/staff" />
-            <StatCard label={t("Open reports")} value={String(stats.open)} hint={t("Not yet closed")} to="/staff" />
-            <StatCard label={t("Overdue (open over {{days}} days)", { days: OVERDUE_DAYS })} value={String(stats.overdue)} hint={t("Open too long. Follow these up")} to="/staff" danger={stats.overdue > 0} />
-            <StatCard label={t("Closed reports")} value={String(stats.closed)} hint={t("Solved and checked")} to="/staff?filter=closed" />
+          <dl className="grid gap-4 md:col-span-2 md:grid-cols-2 xl:col-span-12 xl:grid-cols-5">
+            <StatCard hero icon="clipboard" label={t("Total reports")} value={String(stats.total)} hint={t("Everything in this view")} to="/staff" />
+            <StatCard icon="clock" label={t("Awaiting review")} value={String(count(["submitted", "under_review"]))} hint={t("Needs an administrator decision")} to="/staff?filter=new" />
+            <StatCard icon="checkCircle" label={t("Resolved")} value={String(stats.closed)} hint={t("Approved and closed")} to="/staff?filter=closed" />
+            <StatCard icon="briefcase" label={t("In progress")} value={String(progress)} hint={t("Assigned or being addressed")} to="/staff" />
+            <StatCard icon="alertTriangle" label={t("Overdue (open over {{days}} days)", { days: OVERDUE_DAYS })} value={String(stats.overdue)} hint={t("Open too long. Follow these up")} to="/staff" danger={stats.overdue > 0} />
           </dl>
 
           <Panel title={t("New reports per week (last 8 weeks)")} className="md:col-span-2 xl:col-span-6">
@@ -248,6 +291,56 @@ export default function Dashboard() {
 
           <Panel title={t("Report locations")} className="md:col-span-2 xl:col-span-8">
             <ReportMap reports={filtered} />
+          </Panel>
+
+          <Panel
+            title={t("Recent reports")}
+            className="md:col-span-2 xl:col-span-8"
+            action={<Link to="/staff" className="btn btn-secondary btn-sm">{t("View all reports")}</Link>}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead className="text-xs text-muted">
+                  <tr>
+                    <th className="border-b border-line px-3 py-2 font-semibold">{t("Report ID")}</th>
+                    <th className="border-b border-line px-3 py-2 font-semibold">{t("Category")}</th>
+                    <th className="border-b border-line px-3 py-2 font-semibold">{t("Area")}</th>
+                    <th className="border-b border-line px-3 py-2 font-semibold">{t("Status")}</th>
+                    <th className="border-b border-line px-3 py-2 font-semibold">{t("Submitted")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...filtered].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, 5).map((report) => (
+                    <tr key={report.id} className="border-b border-line/70 last:border-0 hover:bg-paper">
+                      <td className="px-3 py-3 font-mono">
+                        <Link className="link" to={`/staff/report/${encodeURIComponent(report.id)}`}>{report.id}</Link>
+                      </td>
+                      <td className="px-3 py-3">{t(CATEGORIES.find((item) => item.id === report.category)?.label ?? report.category)}</td>
+                      <td className="max-w-40 truncate px-3 py-3">{report.area}</td>
+                      <td className="px-3 py-3"><span className="pill bg-info-soft text-info">{t(STATUS_LABEL[report.status])}</span></td>
+                      <td className="whitespace-nowrap px-3 py-3 text-muted">{new Date(report.createdAt).toLocaleDateString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+
+          <Panel title={t("Quick actions")} className="xl:col-span-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+              {[
+                { label: t("Review reports"), to: "/staff?filter=new", icon: "clipboard" as const },
+                { label: t("Manage institutions"), to: "/staff/organizations", icon: "building" as const },
+                { label: t("Monitor work orders"), to: "/staff/workers", icon: "briefcase" as const },
+                { label: t("Manage staff accounts"), to: "/staff/users", icon: "users" as const },
+              ].map((action) => (
+                <Link key={action.to} to={action.to} className="card-interactive flex items-center gap-3 rounded-xl p-3 text-sm font-semibold">
+                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-info-soft text-info"><Icon name={action.icon} className="h-5 w-5" /></span>
+                  <span className="flex-1">{action.label}</span>
+                  <Icon name="arrowUpRight" className="h-4 w-4 text-muted" />
+                </Link>
+              ))}
+            </div>
           </Panel>
         </div>
       )}

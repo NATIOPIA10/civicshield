@@ -107,7 +107,7 @@ export default function PublicLayout() {
           </nav>
         </div>
         <p className="border-t border-line py-4 text-center text-xs text-muted">
-          {t("CivicShield is a Dilla University final-year project prototype. Reports made here are not sent to any institution.")}
+          {t("Reports submitted here are received by CivicShield and reviewed by the City Administration.")}
         </p>
       </footer>
 

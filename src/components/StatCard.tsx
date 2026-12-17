@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
-import { Icon } from "./icons";
+import { Icon, IconName } from "./icons";
 import { useTranslation } from "react-i18next";
 
-/** A headline figure. Use inside a <dl>. `hero` gives the bright green highlight card; `to` adds the round arrow link. */
+/** A headline figure. Use inside a <dl>. `hero` gives the navy highlight card; `to` adds the round arrow link. */
 export default function StatCard({
-  label, value, hint, to, hero, danger,
-}: { label: string; value: string; hint: string; to?: string; hero?: boolean; danger?: boolean }) {
+  label, value, hint, to, hero, danger, icon,
+}: { label: string; value: string; hint: string; to?: string; hero?: boolean; danger?: boolean; icon?: IconName }) {
   const { t } = useTranslation("staff");
   return (
     <div
@@ -18,12 +18,26 @@ export default function StatCard({
       }`}
     >
       <dt className="flex items-center gap-2 pr-12 text-sm font-semibold">
+        {icon && (
+          <span
+            aria-hidden="true"
+            className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${
+              hero
+                ? "bg-white/15 text-white"
+                : danger
+                  ? "bg-alert-soft text-alert"
+                  : "bg-info-soft text-info"
+            }`}
+          >
+            <Icon name={icon} className="h-4 w-4" />
+          </span>
+        )}
         {danger && !hero && (
           <span aria-hidden className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-alert" />
         )}
         {label}
       </dt>
-      <dd className={`mt-3 text-4xl font-bold tracking-tight sm:text-5xl ${danger && !hero ? "text-alert" : ""}`}>
+      <dd className={`mt-3 text-3xl font-bold tracking-tight sm:text-4xl ${danger && !hero ? "text-alert" : ""}`}>
         {value}
       </dd>
       <dd className={`mt-3 text-xs ${hero ? "text-white/80" : "text-muted"}`}>{hint}</dd>

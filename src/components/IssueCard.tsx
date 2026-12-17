@@ -42,7 +42,9 @@ export default function IssueCard({ issue }: { issue: PublicIssue }) {
             {t("View location on map")}<span className="sr-only"> {t("for {{area}} (opens in a new tab)", { area: issue.area })}</span>
           </a>
         )}
-        <p className="mt-2 line-clamp-3 text-sm">{issue.description}</p>
+        <p className="mt-2 line-clamp-3 text-sm">
+          {issue.description || t("Details are withheld pending privacy review.")}
+        </p>
         {issue.group === "solved" && issue.resolution && (
           <p className="mt-3 rounded-lg bg-civic-soft p-3 text-sm">
             <span className="font-semibold text-civic-dark">{t("How it was solved: ")}</span>
