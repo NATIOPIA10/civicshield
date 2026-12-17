@@ -1,11 +1,11 @@
 /**
  * Single API layer. Screens import ONLY from here.
  *
- * When VITE_API_URL is configured (e.g. http://localhost:8000/api), Phase 1 auth,
- * organizations, staff/worker management, tasks, notifications, password resets,
- * and audit logs communicate with the Django REST Framework backend.
- * Otherwise it runs an in-browser mock (localStorage/sessionStorage) for local
- * prototype preview and automated frontend tests.
+ * When VITE_API_URL is configured (e.g. http://localhost:8000/api), staff and
+ * workflow screens communicate with Django. Citizen report APIs use
+ * VITE_PUBLIC_API_URL (or VITE_API_URL), and default to the same-origin /api
+ * proxy during local development. Other unimplemented portal features retain
+ * their local prototype behavior.
  */
 import { CATEGORIES, ORGS } from "../types";
 import type {
@@ -37,9 +37,18 @@ import type {
 } from "../types";
 
 const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? "").replace(/\/+$/, "");
+const PUBLIC_API_BASE = (
+  (import.meta.env.VITE_PUBLIC_API_URL as string | undefined)?.trim()
+  || API_BASE
+  || (import.meta.env.DEV ? "/api" : "")
+).replace(/\/+$/, "");
 
 export function isLiveBackendEnabled(): boolean {
   return Boolean(API_BASE);
+}
+
+export function isPublicBackendEnabled(): boolean {
+  return Boolean(PUBLIC_API_BASE);
 }
 
 const KEY = "civicshield.mock.reports.v1";
@@ -95,6 +104,7 @@ function saveRememberedUsername(username: string, remember: boolean) {
 interface ApiErrorPayload {
   code?: string;
   message?: string;
+  detail?: string;
   fields?: Record<string, string>;
 }
 
@@ -181,13 +191,69 @@ async function apiRequest<T>(
     status: res.status,
     error: {
       code: errPayload.code,
-      message: errPayload.message || "Request failed.",
+      message: errPayload.message || errPayload.detail || "Request failed.",
       fields: errPayload.fields,
     },
   };
 }
 
-/* ---------------- Citizen reports (mock until Phase 2+ backend endpoints exist) ---------------- */
+/* ---------------- Citizen reports ---------------- */
+
+export const REPORT_SUBMISSION_FAILURE_MESSAGE =
+  "Your report could not be submitted. Please review the details and try again.";
+
+export class ReportSubmissionError extends Error {
+  constructor(
+    message: string,
+    readonly fields?: Record<string, string>,
+  ) {
+    super(message);
+    this.name = "ReportSubmissionError";
+  }
+}
+
+function publicApiUrl(path: string): string {
+  const apiRoot = PUBLIC_API_BASE.endsWith("/api")
+    ? PUBLIC_API_BASE.slice(0, -4)
+    : PUBLIC_API_BASE;
+  return `${apiRoot}${path}`;
+}
+
+function reportError(fields: Record<string, string>): ReportSubmissionError {
+  return new ReportSubmissionError(REPORT_SUBMISSION_FAILURE_MESSAGE, fields);
+}
+
+async function publicJsonRequest<T>(
+  path: string,
+  body: unknown,
+): Promise<
+  | { ok: true; data: T; status: number }
+  | { ok: false; status: number; error: ApiErrorPayload }
+> {
+  let response: Response;
+  try {
+    response = await fetch(publicApiUrl(path), {
+      method: "POST",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Could not connect to CivicShield. Check your connection and try again.");
+  }
+  const parsed = await response.json().catch(() => null) as ApiErrorPayload | null;
+  if (response.ok) {
+    return { ok: true, data: parsed as T, status: response.status };
+  }
+  return {
+    ok: false,
+    status: response.status,
+    error: {
+      message: parsed?.message || parsed?.detail || "Request failed.",
+      fields: parsed?.fields,
+    },
+  };
+}
 
 const PUBLIC_LABEL: Record<Status, string> = {
   submitted: "Received",
@@ -265,26 +331,43 @@ function save(reports: Report[]) {
 
 function makeTrackingCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const pick = () => Array.from({ length: 4 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
-  return `${pick()}-${pick()}`;
+  const values = new Uint8Array(8);
+  crypto.getRandomValues(values);
+  const pick = (start: number) => Array.from(values.slice(start, start + 4), (value) => alphabet[value % alphabet.length]).join("");
+  return `${pick(0)}-${pick(4)}`;
 }
 
 function toPublic(r: Report): PublicReportView {
-  const timeline: { label: string; at: string }[] = [];
+  const timeline: PublicReportView["timeline"] = [];
   for (const e of r.history) {
     const label = PUBLIC_LABEL[e.status];
-    if (timeline[timeline.length - 1]?.label !== label) timeline.push({ label, at: e.at });
+    if (timeline[timeline.length - 1]?.label !== label) {
+      timeline.push({
+        status: e.status,
+        label,
+        at: e.at,
+        description: label,
+      });
+    }
   }
+  const lastUpdatedAt = r.history[r.history.length - 1]?.at ?? r.createdAt;
   return {
     id: r.id,
     category: r.category,
-    description: r.description,
-    area: r.area,
+    status: r.status,
+    description: r.hideDescription === false ? r.description : "",
+    area: r.hideArea === false ? r.area : "Dilla City",
     submittedAt: r.createdAt,
+    lastUpdatedAt,
     statusLabel: PUBLIC_LABEL[r.status],
+    organizationName: r.orgId
+      ? loadOrgs().find((organization) => organization.id === r.orgId)?.name ?? null
+      : null,
     isResolved: r.status === "closed",
     timeline,
     resolution: r.status === "closed" ? r.resolution?.summary : undefined,
+    resolutionDate: r.status === "closed" ? r.resolution?.at ?? null : null,
+    evidenceUrl: null,
     categoryChanged: Boolean(r.originalCategory) && r.originalCategory !== r.category,
     feedbackGiven: Boolean(r.feedback),
   };
@@ -296,34 +379,98 @@ function find(reports: Report[], id: string, code: string): Report | undefined {
   );
 }
 
-export async function submitReport(input: NewReportInput): Promise<{ reportId: string; trackingCode: string }> {
-  if (API_BASE) {
-    const form = new FormData();
-    form.set("category", input.category);
-    form.set("description", input.description);
-    form.set("area", input.area);
-    if (input.lat !== undefined) form.set("lat", String(input.lat));
-    if (input.lng !== undefined) form.set("lng", String(input.lng));
-    if (input.photoData) {
-      const photoResponse = await fetch(input.photoData);
-      const blob = await photoResponse.blob();
-      form.set("photo", blob, input.photoName || "report-photo.jpg");
-    }
-    const res = await apiRequest<{ reportId: string; trackingCode: string }>("/public/reports", {
-      method: "POST",
-      body: form,
-      auth: false,
-    });
-    if (!res.ok) throw new Error(res.error.message);
-    return res.data;
+async function createReportOnBackend(
+  input: NewReportInput,
+): Promise<{ reportId: string; trackingCode: string; submittedAt: string }> {
+  const form = new FormData();
+  form.set("category", input.category);
+  form.set("description", input.description);
+  form.set("area", input.area);
+  if (input.lat !== undefined) form.set("lat", String(input.lat));
+  if (input.lng !== undefined) form.set("lng", String(input.lng));
+  if (input.photoFile) {
+    form.set("photo", input.photoFile, input.photoFile.name);
+  } else if (input.photoData) {
+    const photoResponse = await fetch(input.photoData);
+    const photoBlob = await photoResponse.blob();
+    form.set("photo", photoBlob, input.photoName || "report-photo.jpg");
   }
+
+  let response: Response;
+  try {
+    response = await fetch(publicApiUrl("/public/reports"), {
+      method: "POST",
+      credentials: "omit",
+      body: form,
+    });
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      console.error("[CivicShield] Report submission request failed before a response.", error);
+    }
+    throw new ReportSubmissionError(REPORT_SUBMISSION_FAILURE_MESSAGE);
+  }
+
+  const responseText = await response.text();
+  let parsedPayload: unknown = null;
+  if (responseText) {
+    try {
+      parsedPayload = JSON.parse(responseText);
+    } catch {
+      parsedPayload = null;
+    }
+  }
+  const payload = (parsedPayload && typeof parsedPayload === "object" ? parsedPayload : null) as
+    | { reportId?: string; trackingCode?: string; submittedAt?: string; message?: string; detail?: string; [key: string]: unknown }
+    | null;
+  if (!response.ok) {
+    const fieldErrors: Record<string, string> = {};
+    if (payload) {
+      for (const [key, value] of Object.entries(payload)) {
+        if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+          fieldErrors[key] = value.join(" ");
+        }
+      }
+    }
+    if (import.meta.env.DEV) {
+      console.error("[CivicShield] Report submission API error.", {
+        status: response.status,
+        statusText: response.statusText,
+        contentType: response.headers.get("content-type"),
+        message: payload?.message,
+        detail: payload?.detail,
+        fields: fieldErrors,
+      });
+    }
+    throw reportError(fieldErrors);
+  }
+
+  if (!payload?.reportId || !payload.trackingCode || !payload.submittedAt || Number.isNaN(Date.parse(payload.submittedAt))) {
+    throw new ReportSubmissionError(REPORT_SUBMISSION_FAILURE_MESSAGE);
+  }
+  return {
+    reportId: payload.reportId,
+    trackingCode: payload.trackingCode,
+    submittedAt: payload.submittedAt,
+  };
+}
+
+export async function submitReport(input: NewReportInput): Promise<{ reportId: string; trackingCode: string; submittedAt: string }> {
+  if (API_BASE) return createReportOnBackend(input);
+
   await wait(300);
   const reports = load();
+  const mockInput = { ...input };
+  delete mockInput.photoFile;
   const id = `CS-${new Date().getFullYear()}-${String(reports.length + 1).padStart(4, "0")}`;
   const now = new Date().toISOString();
   const report: Report = {
-    ...input,
+    ...mockInput,
     originalCategory: input.category,
+    hidePhoto: true,
+    hideLocation: true,
+    hideDescription: true,
+    hideArea: true,
+    hideEvidence: true,
     id,
     trackingCode: makeTrackingCode(),
     status: "submitted",
@@ -331,36 +478,65 @@ export async function submitReport(input: NewReportInput): Promise<{ reportId: s
     createdAt: now,
   };
   save([...reports, report]);
-  return { reportId: report.id, trackingCode: report.trackingCode };
+  return { reportId: report.id, trackingCode: report.trackingCode, submittedAt: now };
+}
+
+export async function submitReportToBackend(
+  input: NewReportInput,
+): Promise<{ reportId: string; trackingCode: string; submittedAt: string }> {
+  if (!isPublicBackendEnabled()) {
+    throw new ReportSubmissionError(
+      REPORT_SUBMISSION_FAILURE_MESSAGE,
+    );
+  }
+  return createReportOnBackend(input);
+}
+
+async function trackReportFromApi(id: string, code: string): Promise<PublicReportView | null> {
+  const response = await publicJsonRequest<PublicReportView>("/public/reports/track", { reportId: id, trackingCode: code });
+  if (!response.ok) {
+    if (response.status === 404) return null;
+    throw new Error(response.error.message);
+  }
+  return response.data;
 }
 
 export async function trackReport(id: string, code: string): Promise<PublicReportView | null> {
   if (API_BASE) {
-    const res = await apiRequest<PublicReportView>("/public/reports/track", {
-      method: "POST",
-      body: JSON.stringify({ reportId: id.trim(), trackingCode: code.trim().toUpperCase() }),
-      auth: false,
-    });
-    return res.ok ? res.data : null;
+    return trackReportFromApi(id, code);
   }
   await wait();
   const r = find(load(), id, code);
   return r ? toPublic(r) : null;
 }
 
+export async function trackReportFromBackend(
+  id: string,
+  code: string,
+): Promise<PublicReportView | null> {
+  if (!isPublicBackendEnabled()) {
+    throw new Error(
+      "Report tracking is unavailable because the CivicShield API is not configured.",
+    );
+  }
+  return trackReportFromApi(id, code);
+}
+
+async function submitFeedbackToApi(
+  id: string,
+  code: string,
+  rating: number,
+  comment?: string,
+): Promise<boolean> {
+  const response = await publicJsonRequest<void>("/public/reports/feedback", { reportId: id, trackingCode: code, rating, comment });
+  if (response.ok) return true;
+  if (response.status === 404 || response.status === 409) return false;
+  throw new Error(response.error.message);
+}
+
 export async function submitFeedback(id: string, code: string, rating: number, comment?: string): Promise<boolean> {
   if (API_BASE) {
-    const res = await apiRequest<unknown>("/public/reports/feedback", {
-      method: "POST",
-      body: JSON.stringify({
-        reportId: id,
-        trackingCode: code,
-        rating,
-        comment: comment?.trim() || "",
-      }),
-      auth: false,
-    });
-    return res.ok;
+    return submitFeedbackToApi(id, code, rating, comment);
   }
   await wait();
   const reports = load();
@@ -369,6 +545,20 @@ export async function submitFeedback(id: string, code: string, rating: number, c
   r.feedback = { rating, comment: comment?.trim() || undefined, at: new Date().toISOString() };
   save(reports);
   return true;
+}
+
+export async function submitFeedbackToBackend(
+  id: string,
+  code: string,
+  rating: number,
+  comment?: string,
+): Promise<boolean> {
+  if (!isPublicBackendEnabled()) {
+    throw new Error(
+      "Feedback is unavailable because the CivicShield API is not configured.",
+    );
+  }
+  return submitFeedbackToApi(id, code, rating, comment);
 }
 
 const categoryName = (id: CategoryId) => CATEGORIES.find((c) => c.id === id)?.label ?? id;
@@ -483,7 +673,7 @@ const RULES: Record<StaffAction["type"], { role: "admin" | "provider" | "both"; 
   submit_resolution: { role: "provider", from: ["in_progress", "returned"], to: "resolution_submitted" },
   approve: { role: "admin", from: ["resolution_submitted"], to: "closed" },
   return: { role: "admin", from: ["resolution_submitted"], to: "returned" },
-  set_visibility: { role: "admin", from: ["submitted", "under_review", "incomplete", "duplicate", "assigned", "in_progress", "resolution_submitted", "returned", "closed"] },
+  set_visibility: { role: "admin", from: ["under_review", "assigned", "in_progress", "resolution_submitted", "returned", "closed"] },
   change_category: { role: "admin", from: ["submitted", "under_review", "assigned", "in_progress", "returned"] },
   reassign: { role: "admin", from: ["assigned", "in_progress", "returned"], to: "assigned" },
   note: { role: "both", from: ["submitted", "under_review", "incomplete", "duplicate", "assigned", "in_progress", "resolution_submitted", "returned", "closed"] },
@@ -531,10 +721,12 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
   } else if (a.type === "set_visibility") {
     r.hidePhoto = a.hidePhoto;
     r.hideLocation = a.hideLocation;
+    r.hideDescription = a.hideDescription ?? r.hideDescription ?? true;
+    r.hideArea = a.hideArea ?? r.hideArea ?? true;
     if (a.hideEvidence !== undefined) r.hideEvidence = a.hideEvidence;
     r.notes.push({
       by: s.name,
-      text: `Public visibility changed: photo ${a.hidePhoto ? "hidden" : "shown"}, location ${a.hideLocation ? "hidden" : "shown"}${a.hideEvidence === undefined ? "" : `, repair photo ${a.hideEvidence ? "hidden" : "shown"}`}.`,
+      text: `Public visibility changed: description ${r.hideDescription ? "hidden" : "shown"}, location description ${r.hideArea ? "hidden" : "shown"}, photo ${a.hidePhoto ? "hidden" : "shown"}, exact map pin ${a.hideLocation ? "hidden" : "shown"}${a.hideEvidence === undefined ? "" : `, repair photo ${a.hideEvidence ? "hidden" : "shown"}`}.`,
       at: now,
     });
   } else if (a.type === "mark_incomplete" || a.type === "mark_duplicate") {
@@ -2162,24 +2354,24 @@ export async function updateAdminProfile(
 
 /* ---------------- Public issues page (mock) ---------------- */
 
-const PUBLIC_STATUSES: Status[] = ["under_review", "assigned", "in_progress", "resolution_submitted", "returned", "closed"];
+const PUBLIC_STATUSES: Status[] = ["assigned", "in_progress", "resolution_submitted", "returned", "closed"];
 
 function toIssue(r: Report): PublicIssue {
   const closedAt = r.history.find((h) => h.status === "closed")?.at;
   return {
     id: r.id,
     category: r.category,
-    description: r.description,
-    area: r.area,
+    description: r.hideDescription === false ? r.description : "",
+    area: r.hideArea === false ? r.area : "Dilla City",
     submittedAt: r.createdAt,
     statusLabel: PUBLIC_LABEL[r.status],
     group: r.status === "closed" ? "solved" : r.status === "under_review" ? "under_review" : "being_fixed",
     resolvedAt: closedAt,
     resolution: r.status === "closed" ? r.resolution?.summary : undefined,
-    photo: r.hidePhoto ? undefined : r.photoData,
-    evidencePhoto: r.status === "closed" && !r.hideEvidence ? r.resolution?.evidenceData : undefined,
-    lat: r.hideLocation ? undefined : r.lat,
-    lng: r.hideLocation ? undefined : r.lng,
+    photo: r.hidePhoto === false ? r.photoData : undefined,
+    evidencePhoto: r.status === "closed" && r.hideEvidence === false ? r.resolution?.evidenceData : undefined,
+    lat: r.hideLocation === false ? r.lat : undefined,
+    lng: r.hideLocation === false ? r.lng : undefined,
   };
 }
 

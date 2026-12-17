@@ -2,6 +2,7 @@ import logging
 import base64
 import binascii
 from django.core.files.base import ContentFile
+from django.conf import settings
 from drf_spectacular.utils import extend_schema
 from django.db import transaction
 from django.utils import timezone
@@ -13,13 +14,17 @@ from rest_framework.exceptions import (
 )
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.storage import upload_image, delete_image
+from common.storage import (
+    StorageConfigurationError,
+    upload_image,
+    delete_image,
+    create_signed_url,
+)
 from common.audit import record_audit
-from accounts.permissions import IsActiveStaff, IsAdminRole, IsProviderRole
+from accounts.permissions import IsActiveStaff
 from organizations.models import Organization
 from workflow.models import ReportResolution, ReportStatusHistory, ReportNote
 
@@ -40,6 +45,12 @@ from .services import (
 
 logger = logging.getLogger(__name__)
 
+
+class PhotoStorageUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "Photo uploads are temporarily unavailable."
+
+
 @extend_schema(
     request=PublicReportCreateSerializer,
     responses={201: PublicReportCreateResponseSerializer},
@@ -53,7 +64,15 @@ class PublicReportCreateView(APIView):
 
     def post(self, request):
         serializer = PublicReportCreateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except ValidationError as exc:
+            if settings.DEBUG:
+                logger.warning(
+                    "Citizen report validation failed: %s",
+                    exc.detail,
+                )
+            raise
 
         report_data = serializer.validated_data.copy()
         photo = report_data.pop("photo", None)
@@ -65,6 +84,8 @@ class PublicReportCreateView(APIView):
                 photo_path = upload_image(photo)
             except ValueError as exc:
                 raise ValidationError({"photo": str(exc)})
+            except StorageConfigurationError as exc:
+                raise PhotoStorageUnavailable() from exc
             except Exception as exc:
                 logger.exception("Citizen photo upload failed.")
                 raise APIException(
@@ -75,12 +96,18 @@ class PublicReportCreateView(APIView):
 
         report_data["original_category"] = category
         report_data["citizen_photo_path"] = photo_path
+        report_data["hide_photo"] = True
+        report_data["hide_location"] = True
+        report_data["hide_description"] = True
+        report_data["hide_area"] = True
+        report_data["hide_evidence"] = True
 
         try:
             report, tracking_code = create_report_with_tracking_code(
                 **report_data
             )
         except Exception:
+            logger.exception("Citizen report database creation failed.")
             if photo_path:
                 try:
                     delete_image(photo_path)
@@ -94,6 +121,7 @@ class PublicReportCreateView(APIView):
             {
                 "reportId": report.id,
                 "trackingCode": tracking_code,
+                "submittedAt": report.submitted_at,
             },
             status=status.HTTP_201_CREATED,
         )
@@ -109,15 +137,27 @@ class PublicReportTrackView(APIView):
     authentication_classes = []
 
     STATUS_LABELS = {
-        "submitted": "Submitted",
-        "under_review": "Under Review",
-        "incomplete": "More Information Needed",
-        "duplicate": "Duplicate",
-        "assigned": "Assigned",
-        "in_progress": "Work in Progress",
-        "resolution_submitted": "Resolution Submitted",
-        "returned": "Returned for Further Work",
+        "submitted": "Received",
+        "under_review": "Under review",
+        "incomplete": "More information needed",
+        "duplicate": "Merged with an existing report",
+        "assigned": "Assigned to a service provider",
+        "in_progress": "Work in progress",
+        "resolution_submitted": "Awaiting inspection",
+        "returned": "Returned for further work",
         "closed": "Resolved",
+    }
+
+    STATUS_DESCRIPTIONS = {
+        "submitted": "Your report was received and is waiting for City Administration review.",
+        "under_review": "The City Administration is reviewing your report.",
+        "incomplete": "The City Administration needs more information before processing can continue.",
+        "duplicate": "The City Administration identified this report as a duplicate.",
+        "assigned": "The report was assigned to a responsible service institution.",
+        "in_progress": "The responsible service institution has started work.",
+        "resolution_submitted": "The institution submitted its work for City Administration inspection.",
+        "returned": "The City Administration returned the work for further action.",
+        "closed": "The City Administration approved the resolution.",
     }
 
     def post(self, request):
@@ -127,7 +167,11 @@ class PublicReportTrackView(APIView):
         report_id = serializer.validated_data["reportId"]
         tracking_code = serializer.validated_data["trackingCode"]
 
-        report = Report.objects.filter(pk=report_id).first()
+        report = (
+            Report.objects.select_related("organization")
+            .filter(pk=report_id)
+            .first()
+        )
 
         if report is None:
             verify_tracking_code(tracking_code, "0" * 64)
@@ -141,16 +185,23 @@ class PublicReportTrackView(APIView):
 
         timeline = [
             {
+                "status": item.status,
                 "label": self.STATUS_LABELS.get(
                     item.status,
                     item.status.replace("_", " ").title(),
                 ),
                 "at": item.created_at.isoformat(),
+                "description": self.STATUS_DESCRIPTIONS.get(
+                    item.status,
+                    "The report status was updated.",
+                ),
             }
             for item in report.status_history.all()
         ]
 
         resolution_text = None
+        resolution_date = None
+        evidence_url = None
 
         if report.status == Report.Status.CLOSED:
             approved_resolution = (
@@ -163,21 +214,38 @@ class PublicReportTrackView(APIView):
 
             if approved_resolution:
                 resolution_text = approved_resolution.summary
+                resolution_date = (
+                    approved_resolution.reviewed_at
+                    or approved_resolution.submitted_at
+                ).isoformat()
+                if approved_resolution.evidence_path:
+                    evidence_url = create_signed_url(
+                        approved_resolution.evidence_path,
+                    )
 
         return Response(
             {
                 "id": report.id,
                 "category": report.category,
+                "status": report.status,
                 "description": report.description,
                 "area": report.area,
                 "submittedAt": report.submitted_at.isoformat(),
+                "lastUpdatedAt": report.updated_at.isoformat(),
                 "statusLabel": self.STATUS_LABELS.get(
                     report.status,
                     report.status.replace("_", " ").title(),
                 ),
+                "organizationName": (
+                    report.organization.name
+                    if report.organization_id
+                    else None
+                ),
                 "isResolved": report.status == Report.Status.CLOSED,
                 "timeline": timeline,
                 "resolution": resolution_text,
+                "resolutionDate": resolution_date,
+                "evidenceUrl": evidence_url,
                 "categoryChanged": (
                     report.category != report.original_category
                 ),

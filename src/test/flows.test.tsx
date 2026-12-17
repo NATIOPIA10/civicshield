@@ -1,7 +1,7 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { devSeedDemoReports, staffAction, submitReport } from "../api/client";
 
@@ -25,43 +25,61 @@ async function signIn(user: ReturnType<typeof userEvent.setup>, username: string
 const newReport = (category: "electricity" | "water" = "electricity") =>
   submitReport({ category, description: "The street light has been broken for a week.", area: "Market road" });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("citizen flow", () => {
-  it("reports a problem through the form and tracks it", async () => {
+  it("does not claim a report was submitted when the development API is unavailable", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network unavailable"));
     const user = userEvent.setup();
     open("/report");
 
     await user.click(screen.getByRole("radio", { name: /^Electricity/ }));
-    await user.type(screen.getByLabelText("What is happening?"), "The street light has been broken for a week.");
-    await user.type(screen.getByLabelText("Where is it?"), "Market road");
-    await user.click(screen.getByRole("button", { name: "Send report" }));
+    await user.type(screen.getByLabelText("Describe what happened"), "The street light has been broken for a week.");
+    await user.click(screen.getByRole("button", { name: "Continue to location" }));
+    await user.type(screen.getByLabelText("Location description"), "Market road");
+    await user.click(screen.getByRole("button", { name: "Review report" }));
 
-    await screen.findByText("Your report was sent");
-    const id = document.body.textContent!.match(/CS-\d{4}-\d{4}/)![0];
-    const code = document.body.textContent!.match(/[A-Z2-9]{4}-[A-Z2-9]{4}/)![0];
-
-    await user.click(screen.getByRole("link", { name: "Track this report" }));
-    expect(await screen.findByLabelText("Report ID")).toHaveValue(id);
-    await user.type(screen.getByLabelText("Tracking code"), code);
-    await user.click(screen.getByRole("button", { name: "Show progress" }));
-    expect(await screen.findByRole("heading", { name: "Received" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Review your report" })).toBeInTheDocument();
+    expect(screen.getByText("Electricity")).toBeInTheDocument();
+    expect(screen.getByText("The street light has been broken for a week.")).toBeInTheDocument();
+    expect(screen.getByText("Market road")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit Report" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Submit Report" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be submitted/i);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/public/reports",
+      expect.objectContaining({ method: "POST", body: expect.any(FormData) }),
+    );
+    expect(localStorage.getItem("civicshield.mock.reports.v1")).toBeNull();
   });
 
   it("shows validation messages instead of sending an empty form", async () => {
     const user = userEvent.setup();
     open("/report");
-    await user.click(screen.getByRole("button", { name: "Send report" }));
+    await user.click(screen.getByRole("button", { name: "Continue to location" }));
     expect(await screen.findByText("Choose the type of problem.")).toBeInTheDocument();
     expect(screen.getByText(/at least 20 characters/)).toBeInTheDocument();
-    expect(screen.queryByText("Your report was sent")).not.toBeInTheDocument();
+    expect(screen.queryByText("Your report has been submitted")).not.toBeInTheDocument();
   });
 
-  it("refuses a wrong tracking code", async () => {
+  it("does not use browser-stored reports for citizen tracking", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network unavailable"));
     const user = userEvent.setup();
     const { reportId } = await newReport();
     open(`/track?id=${reportId}`);
-    await user.type(screen.getByLabelText("Tracking code"), "WRONG-CODE");
-    await user.click(screen.getByRole("button", { name: "Show progress" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No report matches");
+    await user.type(screen.getByLabelText("Tracking code"), "WRON-GCOD");
+    await user.click(screen.getByRole("button", { name: "Track report" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/temporarily unavailable/i);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/public/reports/track",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ reportId, trackingCode: "WRON-GCOD" }),
+      }),
+    );
+    expect(screen.queryByRole("heading", { name: "Report overview" })).not.toBeInTheDocument();
   });
 
   it("answers from the chatbot and links to tracking", async () => {
@@ -102,29 +120,18 @@ describe("staff flow", () => {
     await user.click(screen.getByRole("button", { name: "Sign out" }));
   });
 
-  it("keeps the citizen view unresolved until the administrator approves", async () => {
-    const user = userEvent.setup();
-    const { reportId, trackingCode } = await newReport();
+  it("keeps a report in review until resolution is approved", async () => {
+    const { reportId } = await newReport();
     const { staffAction } = await import("../api/client");
     const admin = { role: "admin" as const, name: "Admin" };
     const provider = { role: "provider" as const, orgId: "electric", name: "P" };
     await staffAction(admin, reportId, { type: "start_review" });
     await staffAction(admin, reportId, { type: "assign", orgId: "electric" });
     await staffAction(provider, reportId, { type: "start_work" });
-    await staffAction(provider, reportId, { type: "submit_resolution", summary: "Replaced the broken light." });
-
-    open(`/track?id=${reportId}`);
-    await user.type(screen.getByLabelText("Tracking code"), trackingCode);
-    await user.click(screen.getByRole("button", { name: "Show progress" }));
-    expect(await screen.findByRole("heading", { name: "Work in progress" })).toBeInTheDocument();
-    expect(screen.queryByText("Was the problem fixed to your satisfaction?")).not.toBeInTheDocument();
-
-    await staffAction(admin, reportId, { type: "approve" });
-    await user.click(screen.getByRole("button", { name: "Show progress" }));
-    expect(await screen.findByRole("heading", { name: "Resolved" })).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Rating 5" }));
-    await user.click(screen.getByRole("button", { name: "Send feedback" }));
-    expect(await screen.findByText(/Feedback received/)).toBeInTheDocument();
+    const pending = await staffAction(provider, reportId, { type: "submit_resolution", summary: "Replaced the broken light." });
+    expect(pending).toMatchObject({ status: "resolution_submitted" });
+    const approved = await staffAction(admin, reportId, { type: "approve" });
+    expect(approved).toMatchObject({ status: "closed" });
   });
 
   it("explains what the report is waiting for when there is no action to take", async () => {
@@ -281,10 +288,16 @@ describe("administrator screens", () => {
 
 describe("photo upload", () => {
   const photoInput = () => screen.getByLabelText(/^Photo/);
+  const openPhotoStep = async (user: ReturnType<typeof userEvent.setup>) => {
+    open("/report");
+    await user.click(screen.getByRole("radio", { name: /^Electricity/ }));
+    await user.type(screen.getByLabelText("Describe what happened"), "The street light has been broken for a week.");
+    await user.click(screen.getByRole("button", { name: "Continue to location" }));
+  };
 
   it("previews a chosen photo and lets the citizen remove it", async () => {
     const user = userEvent.setup({ applyAccept: false });
-    open("/report");
+    await openPhotoStep(user);
     await user.upload(photoInput(), new File([new Uint8Array(2048)], "pothole.jpg", { type: "image/jpeg" }));
     expect(await screen.findByText("pothole.jpg")).toBeInTheDocument();
     expect(screen.getByAltText("Selected photo preview")).toBeInTheDocument();
@@ -296,7 +309,7 @@ describe("photo upload", () => {
 
   it("rejects a file that is not a photo", async () => {
     const user = userEvent.setup({ applyAccept: false });
-    open("/report");
+    await openPhotoStep(user);
     await user.upload(photoInput(), new File(["hello"], "notes.txt", { type: "text/plain" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Use a JPG, PNG or WebP photo.");
     expect(screen.queryByAltText("Selected photo preview")).not.toBeInTheDocument();
@@ -304,30 +317,27 @@ describe("photo upload", () => {
 
   it("rejects a photo over 5 MB", async () => {
     const user = userEvent.setup({ applyAccept: false });
-    open("/report");
+    await openPhotoStep(user);
     await user.upload(photoInput(), new File([new ArrayBuffer(5 * 1024 * 1024 + 1)], "huge.png", { type: "image/png" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("smaller than 5 MB");
   });
 
-  it("sends the photo with the report and shows it to staff", async () => {
+  it("reviews the selected photo and lets the citizen return to edit it", async () => {
     const user = userEvent.setup({ applyAccept: false });
     open("/report");
     await user.click(screen.getByRole("radio", { name: /^Water supply/ }));
-    await user.type(screen.getByLabelText("What is happening?"), "A pipe is leaking badly near the school.");
-    await user.type(screen.getByLabelText("Where is it?"), "School road");
+    await user.type(screen.getByLabelText("Describe what happened"), "A pipe is leaking badly near the school.");
+    await user.click(screen.getByRole("button", { name: "Continue to location" }));
+    await user.type(screen.getByLabelText("Location description"), "School road");
     await user.upload(photoInput(), new File([new Uint8Array(500)], "leak.png", { type: "image/png" }));
     await screen.findByText("leak.png");
-    await user.click(screen.getByRole("button", { name: "Send report" }));
-    // Longer wait: this test environment cannot decode images, so the photo step falls back after 1.5 s. Real browsers take milliseconds.
-    await screen.findByText("Your report was sent", {}, { timeout: 6000 });
-    const id = document.body.textContent!.match(/CS-\d{4}-\d{4}/)![0];
-    cleanup();
-
-    open("/staff");
-    await signIn(user, "admin", "admin12345");
-    await user.click(await screen.findByRole("link", { name: id }));
-    expect(await screen.findByText(/Citizen photo/)).toBeInTheDocument();
-    expect(screen.getByAltText("Thumbnail of the citizen photo")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review report" }));
+    expect(screen.getByAltText("Selected photo preview")).toBeInTheDocument();
+    expect(screen.getByText("leak.png")).toBeInTheDocument();
+    expect(screen.getByText("1 KB")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit Photo" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.queryByText("leak.png")).not.toBeInTheDocument();
   });
 });
 
@@ -347,10 +357,13 @@ describe("public issues", () => {
     const unreviewed = await issue("Hidden lane");
     await staffAction(admin, solved.reportId, { type: "start_review" });
     await staffAction(admin, solved.reportId, { type: "assign", orgId: "water" });
+    await staffAction(admin, solved.reportId, { type: "set_visibility", hidePhoto: true, hideLocation: true, hideDescription: false, hideArea: false, hideEvidence: true });
     await staffAction(provider, solved.reportId, { type: "start_work" });
     await staffAction(provider, solved.reportId, { type: "submit_resolution", summary: "Replaced the burst pipe section." });
     await staffAction(admin, solved.reportId, { type: "approve" });
     await staffAction(admin, reviewing.reportId, { type: "start_review" });
+    await staffAction(admin, reviewing.reportId, { type: "assign", orgId: "water" });
+    await staffAction(admin, reviewing.reportId, { type: "set_visibility", hidePhoto: true, hideLocation: true, hideDescription: false, hideArea: false, hideEvidence: true });
     return { solved, reviewing, unreviewed };
   }
 
@@ -363,8 +376,23 @@ describe("public issues", () => {
     expect(screen.queryByText("Hidden lane")).not.toBeInTheDocument();
     const stat = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
     expect(stat("Reported")).toHaveTextContent("2");
-    expect(stat("Under review")).toHaveTextContent("1");
+    expect(stat("Under review")).toHaveTextContent("0");
+    expect(stat("Being fixed")).toHaveTextContent("1");
     expect(stat("Solved")).toHaveTextContent("1");
+  });
+
+  it("withholds report description and exact area until an administrator approves them", async () => {
+    emptyList();
+    const report = await issue("Hidden lane");
+    await staffAction(admin, report.reportId, { type: "start_review" });
+    await staffAction(admin, report.reportId, { type: "assign", orgId: "water" });
+
+    open("/issues");
+    await screen.findByText(report.reportId);
+    expect(screen.getByText("Dilla City")).toBeInTheDocument();
+    expect(screen.getByText("Details are withheld pending privacy review.")).toBeInTheDocument();
+    expect(screen.queryByText("Hidden lane")).not.toBeInTheDocument();
+    expect(screen.queryByText("A pipe is leaking badly near the school.")).not.toBeInTheDocument();
   });
 
   it("shows the photo and a map link for issues that have them", async () => {
@@ -372,8 +400,11 @@ describe("public issues", () => {
     const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     const withBoth = await submitReport({ category: "water", description: "A pipe is leaking badly near the school.", area: "School road", lat: 6.4089, lng: 38.31, photoData: pixel });
     await staffAction(admin, withBoth.reportId, { type: "start_review" });
+    await staffAction(admin, withBoth.reportId, { type: "assign", orgId: "water" });
+    await staffAction(admin, withBoth.reportId, { type: "set_visibility", hidePhoto: false, hideLocation: false, hideDescription: false, hideArea: false });
     const { reportId } = await submitReport({ category: "water", description: "A pipe is leaking badly near the church.", area: "Church street" });
     await staffAction(admin, reportId, { type: "start_review" });
+    await staffAction(admin, reportId, { type: "assign", orgId: "water" });
 
     open("/issues");
     await screen.findByText("School road");
@@ -394,10 +425,11 @@ describe("public issues", () => {
     const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     const { reportId } = await submitReport({ category: "water", description: "A pipe is leaking badly near the school.", area: "School road", lat: 6.4089, lng: 38.31, photoData: pixel, photoName: "leak.png" });
     await staffAction(admin, reportId, { type: "start_review" });
+    await staffAction(admin, reportId, { type: "assign", orgId: "water" });
 
     const publicNow = async () => {
       const view = open("/issues");
-      await screen.findByText("School road");
+      await screen.findByText(reportId);
       const result = {
         photo: screen.queryByAltText("Photo of the reported problem at School road") !== null,
         link: screen.queryByRole("link", { name: /View location on map/ }) !== null,
@@ -405,6 +437,8 @@ describe("public issues", () => {
       view.unmount();
       return result;
     };
+    expect(await publicNow()).toEqual({ photo: false, link: false });
+    await staffAction(admin, reportId, { type: "set_visibility", hidePhoto: false, hideLocation: false, hideDescription: false, hideArea: false });
     expect(await publicNow()).toEqual({ photo: true, link: true });
 
     const staff = open("/staff");
@@ -413,7 +447,7 @@ describe("public issues", () => {
     await user.click(await screen.findByLabelText("Hide photo from the public page"));
     await user.click(screen.getByLabelText("Hide location from the public page"));
     await user.click(screen.getByRole("button", { name: "Save visibility" }));
-    expect(await screen.findByText(/photo hidden, location hidden/)).toBeInTheDocument();
+    expect(await screen.findByText(/Public visibility changed:.*photo hidden, exact map pin hidden/)).toBeInTheDocument();
     staff.unmount();
     expect(await publicNow()).toEqual({ photo: false, link: false });
 
@@ -435,6 +469,7 @@ describe("public issues", () => {
     const { reportId } = await issue("School road");
     await staffAction(admin, reportId, { type: "start_review" });
     await staffAction(admin, reportId, { type: "assign", orgId: "water" });
+    await staffAction(admin, reportId, { type: "set_visibility", hidePhoto: true, hideLocation: true, hideDescription: false, hideArea: false, hideEvidence: false });
     await staffAction(provider, reportId, { type: "start_work" });
     await staffAction(provider, reportId, { type: "submit_resolution", summary: "Replaced the burst pipe section.", evidenceName: "after.png", evidenceData: pixel });
 
@@ -451,7 +486,7 @@ describe("public issues", () => {
     expect(screen.getByText("After the fix")).toBeInTheDocument();
     view.unmount();
 
-    await staffAction(admin, reportId, { type: "set_visibility", hidePhoto: false, hideLocation: false, hideEvidence: true });
+    await staffAction(admin, reportId, { type: "set_visibility", hidePhoto: true, hideLocation: true, hideDescription: false, hideArea: false, hideEvidence: true });
     open("/issues");
     await screen.findByText("School road");
     expect(screen.queryByAltText("Photo of the completed repair at School road")).not.toBeInTheDocument();
@@ -478,18 +513,12 @@ describe("public issues", () => {
     expect(page).not.toContain("Water utility");
   });
 
-  it("appears on the home page, and the tracking page shows the approved resolution", async () => {
-    const user = userEvent.setup();
-    const { solved } = await setUp();
+  it("shows solved issues on the home page", async () => {
+    await setUp();
     const home = open("/");
     expect(await screen.findByText("Recently solved")).toBeInTheDocument();
     expect(screen.getByText("Replaced the burst pipe section.")).toBeInTheDocument();
     home.unmount();
-
-    open(`/track?id=${solved.reportId}`);
-    await user.type(screen.getByLabelText("Tracking code"), solved.trackingCode);
-    await user.click(screen.getByRole("button", { name: "Show progress" }));
-    expect(await screen.findByText("How it was resolved")).toBeInTheDocument();
   });
 
   it("says so when nothing is published yet", async () => {
@@ -610,18 +639,6 @@ describe("layout and guidance", () => {
     expect(await screen.findByText("Next: finish and report")).toBeInTheDocument();
   });
 
-  it("shows the progress steps on the tracking page", async () => {
-    const user = userEvent.setup();
-    const { reportId, trackingCode } = await newReport();
-    await staffAction(admin, reportId, { type: "start_review" });
-    open(`/track?id=${reportId}`);
-    await user.type(screen.getByLabelText("Tracking code"), trackingCode);
-    await user.click(screen.getByRole("button", { name: "Show progress" }));
-    const steps = await screen.findByRole("list", { name: "Progress" });
-    expect(within(steps).getByText(/Received/)).toHaveTextContent("(completed)");
-    expect(within(steps).getByText(/Under review/)).toHaveTextContent("(current step)");
-    expect(within(steps).getByText(/Resolved/)).toHaveTextContent("(not reached yet)");
-  });
 });
 
 describe("category and reassignment", () => {
@@ -672,30 +689,14 @@ describe("category and reassignment", () => {
     expect(screen.queryByRole("button", { name: "Restore the reporter's choice" })).not.toBeInTheDocument();
   });
 
-  it("tells the citizen when the category was updated, and only then", async () => {
-    const user = userEvent.setup();
-    const { reportId, trackingCode } = await newReport("electricity");
-    const lookup = async () => {
-      const view = open(`/track?id=${reportId}`);
-      await user.type(screen.getByLabelText("Tracking code"), trackingCode);
-      await user.click(screen.getByRole("button", { name: "Show progress" }));
-      await screen.findByRole("heading", { name: "Received" });
-      return view;
-    };
-
-    let view = await lookup();
-    expect(screen.queryByText("Updated by the city administration")).not.toBeInTheDocument();
-    view.unmount();
-
+  it("records category correction reasons for staff", async () => {
+    const { reportId } = await newReport("electricity");
     await staffAction(admin, reportId, { type: "change_category", category: "water", reason: "Pipe burst, not electrical" });
-    view = await lookup();
-    expect(screen.getByText("Updated by the city administration")).toBeInTheDocument();
-    expect(document.body.textContent).not.toContain("Pipe burst"); // the reason stays internal
-    view.unmount();
-
-    await staffAction(admin, reportId, { type: "change_category", category: "electricity", reason: "Restored the category chosen by the reporter." });
-    await lookup();
-    expect(screen.queryByText("Updated by the city administration")).not.toBeInTheDocument(); // back to what the reporter chose
+    const staffView = await import("../api/client").then(({ getStaffReport }) =>
+      getStaffReport(admin, reportId)
+    );
+    expect(staffView).toMatchObject({ category: "water", originalCategory: "electricity" });
+    expect(staffView?.notes?.some((note) => note.text.includes("Pipe burst"))).toBe(true);
   });
 
   it("shows the corrected category on the public page", async () => {
@@ -703,6 +704,7 @@ describe("category and reassignment", () => {
     const { reportId } = await newReport("electricity");
     await staffAction(admin, reportId, { type: "start_review" });
     await staffAction(admin, reportId, { type: "change_category", category: "water", reason: "Pipe burst, not electrical" });
+    await staffAction(admin, reportId, { type: "assign", orgId: "water" });
     open("/issues");
     const card = await screen.findByRole("article");
     expect(within(card).getByText("Water supply")).toBeInTheDocument();

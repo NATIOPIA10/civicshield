@@ -38,6 +38,8 @@ export interface Report {
   photoData?: string;
   hidePhoto?: boolean; // administrator hides the photo from the public page
   hideLocation?: boolean; // administrator hides the location link from the public page
+  hideDescription?: boolean;
+  hideArea?: boolean;
   hideEvidence?: boolean; // administrator hides the provider's repair photo from the public page
   status: Status;
   history: StatusEvent[];
@@ -56,19 +58,25 @@ export interface NewReportInput {
   lng?: number;
   photoName?: string;
   photoData?: string;
+  photoFile?: File;
 }
 
 /** What a citizen may see. No internal notes, no staff or institution details. */
 export interface PublicReportView {
   id: string;
   category: CategoryId;
+  status: Status;
   description: string;
   area: string;
   submittedAt: string;
+  lastUpdatedAt: string;
   statusLabel: string;
+  organizationName?: string | null;
   isResolved: boolean;
-  timeline: { label: string; at: string }[];
-  resolution?: string;
+  timeline: { status: Status; label: string; at: string; description: string }[];
+  resolution?: string | null;
+  resolutionDate?: string | null;
+  evidenceUrl?: string | null;
   categoryChanged?: boolean; // true when the administration corrected the category
   feedbackGiven: boolean;
 }
@@ -342,7 +350,14 @@ export type StaffAction =
   | { type: "note"; text: string }
   | { type: "change_category"; category: CategoryId; reason: string }
   | { type: "reassign"; orgId: string }
-  | { type: "set_visibility"; hidePhoto: boolean; hideLocation: boolean; hideEvidence?: boolean };
+  | {
+      type: "set_visibility";
+      hidePhoto: boolean;
+      hideLocation: boolean;
+      hideDescription?: boolean;
+      hideArea?: boolean;
+      hideEvidence?: boolean;
+    };
 
 /* ---------------- Service Provider Portal Types ---------------- */
 

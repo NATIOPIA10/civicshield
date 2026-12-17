@@ -55,6 +55,15 @@ class PublicReportCreateSerializer(serializers.ModelSerializer):
             )
         return value
 
+    def validate(self, attrs):
+        latitude = attrs.get("latitude")
+        longitude = attrs.get("longitude")
+        if (latitude is None) != (longitude is None):
+            raise serializers.ValidationError(
+                "Provide both latitude and longitude, or neither."
+            )
+        return attrs
+
     def validate_photo(self, value):
         if value and value.size > 5 * 1024 * 1024:
             raise serializers.ValidationError(
@@ -76,26 +85,34 @@ class TrackRequestSerializer(serializers.Serializer):
 class PublicReportCreateResponseSerializer(serializers.Serializer):
     reportId = serializers.CharField()
     trackingCode = serializers.CharField()
+    submittedAt = serializers.DateTimeField()
 
 
 class ReportTimelineItemSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Report.Status.choices)
     label = serializers.CharField()
     at = serializers.DateTimeField()
+    description = serializers.CharField()
 
 
 class PublicReportTrackResponseSerializer(serializers.Serializer):
     id = serializers.CharField()
     category = serializers.CharField()
+    status = serializers.ChoiceField(choices=Report.Status.choices)
     description = serializers.CharField()
     area = serializers.CharField()
     submittedAt = serializers.DateTimeField()
+    lastUpdatedAt = serializers.DateTimeField()
     statusLabel = serializers.CharField()
+    organizationName = serializers.CharField(allow_null=True)
     isResolved = serializers.BooleanField()
     timeline = ReportTimelineItemSerializer(many=True)
     resolution = serializers.CharField(
         allow_null=True,
         required=False,
     )
+    resolutionDate = serializers.DateTimeField(allow_null=True)
+    evidenceUrl = serializers.URLField(allow_null=True)
     categoryChanged = serializers.BooleanField()
     feedbackGiven = serializers.BooleanField()
 

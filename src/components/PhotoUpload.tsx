@@ -7,6 +7,7 @@ export interface PhotoValue {
   size: number;
   preview: string; // data URL of the original, for the preview only
   data: Promise<string | null>; // reduced copy that the mock keeps
+  file: File;
 }
 
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -31,12 +32,22 @@ export default function PhotoUpload({ id, label, hint, optional = true, value, o
   const take = async (file?: File | null) => {
     if (!file) return;
     if (!TYPES.includes(file.type)) return setError(t("Use a JPG, PNG or WebP photo."));
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const expectedExtension = file.type === "image/jpeg"
+      ? ["jpg", "jpeg"]
+      : file.type === "image/png"
+        ? ["png"]
+        : ["webp"];
+    if (!extension || !expectedExtension.includes(extension)) {
+      return setError(t("The file extension does not match the image type."));
+    }
     if (file.size > MAX_BYTES) return setError(t("That photo is {{size}}. Choose one smaller than 5 MB.", { size: formatSize(file.size) }));
+    if (file.size === 0) return setError(t("That file could not be read. Try another photo."));
     setError("");
     setBusy(true);
     try {
       const preview = await readAsDataUrl(file);
-      onChange({ name: file.name, size: file.size, preview, data: shrink(preview) });
+      onChange({ name: file.name, size: file.size, preview, data: shrink(preview), file });
     } catch {
       setError(t("That file could not be read. Try another photo."));
     } finally {

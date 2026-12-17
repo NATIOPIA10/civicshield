@@ -6,13 +6,17 @@
 
 ## 1. How the frontend connects
 
-All screens call functions in `src/api/client.ts`. Today they use a mock. To go live, replace each function body with a `fetch` to the endpoint below. Screens do not change.
+All screens call functions in `src/api/client.ts`. Citizen report creation, tracking, and feedback use Django directly when `VITE_PUBLIC_API_URL` is configured, or the same-origin `/api` proxy during Vite development. `VITE_API_URL` remains the switch for the other staff/workflow portals, which retain local mock behavior until their APIs are configured.
+
+For local development, copy `.env.example` to `.env` in the frontend root and `backend/.env.example` to `backend/.env`. Start Django on `127.0.0.1:8000` and Vite on port `5173`; Vite proxies `/api` and `/public` to Django. In `DEBUG` mode without Supabase credentials, uploaded photos are written under `backend/.private-uploads/`, outside Django's public media/static paths. Production photo uploads require `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and the private `civicshield-uploads` bucket. Production deployments must set `VITE_PUBLIC_API_URL` to the backend `/api` base (or configure a same-origin reverse proxy), and configure their allowed CORS origins.
 
 | Frontend function | Endpoint | Notes |
 |---|---|---|
-| `submitReport` | `POST /public/reports` | Send as multipart so the photo uploads with it |
-| `trackReport` | `POST /public/reports/track` | Returns `null` in the mock; the API returns 404, so map 404 to `null` |
-| `submitFeedback` | `POST /public/reports/feedback` | 204 = saved, 409 = not allowed |
+| `submitReportToBackend` | `POST /public/reports` | Multipart upload. Returns `reportId`, one-time `trackingCode`, and `submittedAt`. |
+| `trackReportFromBackend` | `POST /public/reports/track` | Requires both credentials; maps 404 to `null`. The tracking page never searches browser mock data. |
+| `submitFeedbackToBackend` | `POST /public/reports/feedback` | 204 = saved, 409 = not allowed. The tracking page never saves feedback to browser mock data. |
+
+The tracking response includes the report status and dated status history, last-updated time, and responsible institution name when assigned. It never includes exact coordinates, tracking credentials, or internal notes. Approved resolution evidence is returned only as a short-lived signed URL to the citizen presenting the valid tracking credential.
 | `getSession` / `setSession` | `POST /auth/login`, `GET /auth/me` | Keep the tokens in memory, not localStorage |
 | `listStaffReports` | `GET /staff/reports` | Server already filters providers to their organization |
 | `getStaffReport` | `GET /staff/reports/{id}` | 404 if not visible |
@@ -38,7 +42,7 @@ All screens call functions in `src/api/client.ts`. Today they use a mock. To go 
 | `approve` | admin | resolution_submitted | closed |
 | `return` (needs `reason`) | admin | resolution_submitted | returned |
 | `note` (needs `text`) | admin or provider | any | unchanged |
-| `set_visibility` (needs `hidePhoto`, `hideLocation`; optional `hideEvidence`) | admin | any | unchanged. Adds an internal note recording the change |
+| `set_visibility` (visibility flags) | admin | under_review or later | unchanged. Adds an internal note recording the privacy decision |
 
 Wrong role gives 403. Right role at the wrong step gives 409. A provider acting on another organization's report gives 404.
 
@@ -48,7 +52,7 @@ These cannot be left to the frontend. Write a test for each one.
 
 1. **Organization scoping.** A provider's queries are filtered by their `orgId` on the server, in every endpoint.
 2. **Public view allow-list.** `PublicReportView` is its own serializer with only the listed fields. Never build it by filtering the staff one.
-3. **Tracking code.** Generate with a secure random source. Store only a hash (HMAC with a server secret). Compare in constant time. Never return it after creation, and never include it in `StaffReport`.
+3. **Tracking code.** Generate with a secure random source. Store only a hash (HMAC with a server secret). Compare in constant time. Return it only in the creation response, never again, and never include it in public or staff report data.
 4. **No probing.** Wrong Report ID and wrong code give the same 404 and similar timing.
 5. **Rate limits.** Submit, track, feedback, chat and login are limited per IP (suggested start: 10 requests per minute; tune later).
 6. **Uploads.** JPG, PNG or WebP, 5 MB maximum, checked by file content. Store outside the code folder, and serve staff views through short-lived signed URLs.
@@ -56,7 +60,7 @@ These cannot be left to the frontend. Write a test for each one.
 8. **Closed means approved.** Only `approve` can set `closed`, only from `resolution_submitted`, only by an admin.
 9. **Feedback.** Only on a closed report, once per report.
 10. **Secrets.** Keys and database credentials come from environment variables, never from the repository.
-11. **Public issues.** `GET /public/issues` lists only reviewed reports (not submitted, incomplete or duplicate ones) and uses its own allow-list serializer. It returns the citizen's photo and coordinates, and for solved issues the provider's repair photo, (shown as a "View location on map" link) but never tracking codes, internal notes, organizations or staff names. The report form tells citizens that photo and location become public after review.
+11. **Public issues and privacy.** Public listings include only reports accepted by the City Administration. Descriptions, location descriptions, citizen photos, exact map pins, and repair evidence are private by default. An authorized administrator must explicitly approve each item for public display after privacy review. Generalize locations where appropriate. Public serializers must never return tracking credentials, internal notes, organizations, or staff names.
 14. **Category and organization always agree.** An assigned organization must handle the report's category. `assign` and `reassign` reject a mismatch with 400 and a message on `orgId`, and `change_category` takes the report back to review when the current organization no longer fits.
 13. **Reporter's category.** Store `originalCategory` when the report is created and never overwrite it. Restoring it is an ordinary `change_category` back to that value. Citizens only see `categoryChanged`, never the reason.
 12. **Approved resolution.** The resolution text is public (on the tracking page and the public list) only after the administrator has approved and closed the report.
@@ -77,8 +81,8 @@ These cannot be left to the frontend. Write a test for each one.
 | Tracking secret | Random `XXXX-XXXX` code | The proposal says "secure tracking method" without defining it |
 | Status list | The nine statuses in `Status` | Replace after requirements gathering if stakeholders use different steps |
 | Overdue threshold | 7 days | Returned as `overdueDays`; should become a setting |
-| Photo and location are public | Shown on the public issues page after review | Exact coordinates and photos can reveal a home or people. The administrator can hide either one per report with the `set_visibility` action |
-| Which reports are public | Only after administrator review | Stops spam or personal details from appearing before anyone checks them. Showing every submission at once is a one-line change |
+| Photo and location are public | Private by default; individually approved by an administrator after privacy review | Exact coordinates and photos can reveal a home or people. `set_visibility` must explicitly approve each item before publication |
+| Which reports are public | Only after administrator acceptance | Stops unreviewed and rejected reports from appearing publicly |
 | Admin screens | Organization and user endpoints are specified, screens are not built | Needed to cover "staff and organization management" in the proposal |
 
 ## 5. Suggested build order for the backend

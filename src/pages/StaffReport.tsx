@@ -68,6 +68,8 @@ export default function StaffReport() {
   const { orgs, orgName } = useOrganizations();
   const [hidePhoto, setHidePhoto] = useState(false);
   const [hideLocation, setHideLocation] = useState(false);
+  const [hideDescription, setHideDescription] = useState(true);
+  const [hideArea, setHideArea] = useState(true);
   const [hideEvidence, setHideEvidence] = useState(false);
   const [category, setCategory] = useState<CategoryId>("electricity");
   const [categoryReason, setCategoryReason] = useState("");
@@ -105,7 +107,9 @@ export default function StaffReport() {
     if (r) {
       setHidePhoto(Boolean(r.hidePhoto));
       setHideLocation(Boolean(r.hideLocation));
-      setHideEvidence(Boolean(r.hideEvidence));
+      setHideDescription(r.hideDescription !== false);
+      setHideArea(r.hideArea !== false);
+      setHideEvidence(r.hideEvidence !== false);
       setCategory(r.category);
       setReorg("");
     }
@@ -550,12 +554,20 @@ export default function StaffReport() {
             </fieldset>
           )}
 
-          {admin && (r.photoName || r.photoData || r.lat !== undefined || r.resolution?.evidenceName || r.resolution?.evidenceData) && (
+          {admin && (
             <fieldset className="border-t border-line pt-4">
               <legend className="text-sm font-medium">{t("Public visibility")}</legend>
               <p className="mt-1 text-xs text-muted">
-                {t("The photo, the location and, once solved, the repair photo appear on the public issues page. Hide any of them if they show people, a home or private details.")}
+                {t("Descriptions, location details, photos, exact map pins, and repair evidence are private by default. After privacy review, uncheck only the items approved for public display.")}
               </p>
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={hideDescription} onChange={(e) => setHideDescription(e.target.checked)} />
+                {t("Hide description from the public page")}
+              </label>
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={hideArea} onChange={(e) => setHideArea(e.target.checked)} />
+                {t("Hide location description from the public page")}
+              </label>
               {r.photoData && (
                 <img
                   src={r.photoData}
@@ -581,7 +593,7 @@ export default function StaffReport() {
                   {t("Hide repair photo from the public page")}
                 </label>
               )}
-              <button className={`${btn} mt-3`} onClick={() => run({ type: "set_visibility", hidePhoto, hideLocation, hideEvidence })}>{t("Save visibility")}</button>
+              <button className={`${btn} mt-3`} onClick={() => run({ type: "set_visibility", hidePhoto, hideLocation, hideDescription, hideArea, hideEvidence })}>{t("Save visibility")}</button>
             </fieldset>
           )}
 
