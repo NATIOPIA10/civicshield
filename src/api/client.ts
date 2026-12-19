@@ -15,6 +15,7 @@ import {
   validateStrongPassword,
   validateUniqueUsername,
 } from "../accountValidation";
+import { WORKER_STORAGE_KEYS } from "../worker/utils/storage";
 import { CATEGORIES, ORGS } from "../types";
 import type {
   AdminWorkersSummary,
@@ -647,7 +648,11 @@ export async function restoreSession(): Promise<StaffSession | null> {
 
 function visible(s: StaffSession, r: Report) {
   if (s.role === "worker") return false;
-  return s.role === "admin" || r.orgId === s.orgId;
+  if (s.role === "admin") return true;
+  if (!s.orgId || !r.orgId || r.orgId !== s.orgId) return false;
+  const org = loadOrgs().find((o) => o.id === s.orgId);
+  if (!org) return false;
+  return r.category === org.category;
 }
 
 export async function listStaffReports(s: StaffSession): Promise<Report[]> {
@@ -764,6 +769,30 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
     }
     if (a.type === "submit_resolution") {
       if (a.summary.trim().length < 10) return "Describe the action taken (at least 10 characters).";
+      if (!API_BASE) {
+        const orgWorkerIds = new Set(
+          loadUsers()
+            .filter((u) => u.role === "worker" && u.orgId === s.orgId)
+            .map((u) => u.id)
+        );
+        let workerReports: Array<{ workerId?: string; reportRef?: string; status?: string }> = [];
+        try {
+          const raw = localStorage.getItem(WORKER_STORAGE_KEYS.REPORTS);
+          const parsed = raw ? JSON.parse(raw) : [];
+          workerReports = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          workerReports = [];
+        }
+        const hasApprovedWorkerReport = workerReports.some(
+          (wr) =>
+            wr.reportRef === r.id &&
+            wr.status === "approved" &&
+            Boolean(wr.workerId && orgWorkerIds.has(wr.workerId))
+        );
+        if (!hasApprovedWorkerReport) {
+          return "A field worker must submit the solved issue report and you must approve it before sending to City Administration.";
+        }
+      }
       r.resolution = { summary: a.summary.trim(), evidenceName: a.evidenceName, evidenceData: a.evidenceData, at: now };
     }
     if (a.type === "return") {
@@ -1079,11 +1108,113 @@ function publicUser(u: StoredUser): StaffUser {
   };
 }
 
+interface StoredWorkerTaskMetaEntry {
+  status?: string;
+  progressPercent?: number;
+  checklist?: Array<{ id?: string; label?: string; done?: boolean }>;
+  updates?: Array<{ note?: string; timestamp?: string; status?: string; progressPercent?: number }>;
+}
+
+interface StoredCompletionReportEntry {
+  id?: string;
+  taskId?: string;
+  workerId?: string;
+  reportRef?: string;
+  status?: string;
+}
+
+function readStoredTaskMetaMap(): Record<string, StoredWorkerTaskMetaEntry> {
+  try {
+    const raw = localStorage.getItem(WORKER_STORAGE_KEYS.TASK_META);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function readStoredCompletionReports(): StoredCompletionReportEntry[] {
+  try {
+    const raw = localStorage.getItem(WORKER_STORAGE_KEYS.REPORTS);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function computeTaskOverdue(t: WorkerTask): WorkerTask {
   const overdue = Boolean(
     t.status !== "completed" && t.dueDate && new Date(t.dueDate).getTime() < Date.now()
   );
   return { ...t, isOverdue: overdue };
+}
+
+function enrichTaskProgress(
+  t: WorkerTask,
+  metaMap: Record<string, StoredWorkerTaskMetaEntry>,
+  completionReports: StoredCompletionReportEntry[]
+): WorkerTask {
+  const meta = metaMap[t.id];
+  const linkedReport = completionReports.find((r) => r.taskId === t.id);
+
+  let status: WorkerTaskStatus = t.status;
+  if (t.status !== "completed") {
+    if (meta?.status === "completed" || linkedReport?.status === "approved") {
+      status = "completed";
+    } else if (meta?.status === "in_progress" || meta?.status === "on_hold") {
+      status = "in_progress";
+    }
+  }
+
+  const defaultPct = status === "completed" ? 100 : status === "in_progress" ? 35 : 0;
+  const metaPct = typeof meta?.progressPercent === "number" ? meta.progressPercent : undefined;
+  const taskPct = typeof t.progressPercent === "number" ? t.progressPercent : undefined;
+  const progressPercent =
+    status === "completed"
+      ? 100
+      : Math.min(100, Math.max(0, Math.round(metaPct ?? taskPct ?? defaultPct)));
+
+  const latestMetaNote =
+    meta?.updates && meta.updates.length > 0
+      ? [...meta.updates].reverse().find((u) => u.note?.trim())?.note?.trim()
+      : undefined;
+  const checklist =
+    meta?.checklist && meta.checklist.length > 0
+      ? meta.checklist.map((item) => item.label || "").filter(Boolean)
+      : t.checklist;
+
+  return computeTaskOverdue({
+    ...t,
+    status,
+    progressPercent,
+    progressNote: latestMetaNote || t.progressNote || t.completionNotes || "",
+    checklist,
+  });
+}
+
+function isCitizenReportFinal(status?: Status): boolean {
+  return status === "closed" || status === "incomplete" || status === "duplicate";
+}
+
+function findActiveIssueTaskForWorker(
+  workerId: string,
+  tasks: WorkerTask[],
+  reports: Report[],
+  completionReports: StoredCompletionReportEntry[]
+): WorkerTask | undefined {
+  const reportById = new Map(reports.map((r) => [r.id, r]));
+  return tasks.find((t) => {
+    if (t.assignedToId !== workerId) return false;
+    const ref = t.reportRef?.trim();
+    if (!ref || ref === "Direct Assignment") return false;
+    const citizenReport = reportById.get(ref);
+    if (citizenReport && isCitizenReportFinal(citizenReport.status)) return false;
+    const wrApproved = completionReports.some(
+      (wr) => (wr.taskId === t.id || wr.reportRef === ref) && wr.status === "approved"
+    );
+    return !wrApproved;
+  });
 }
 
 function toWorkerWithStats(u: StoredUser, tasks: WorkerTask[]): WorkerWithStats {
@@ -1986,9 +2117,18 @@ export async function listProviderTasks(session: StaffSession): Promise<WorkerTa
   }
 
   await wait(80);
+  const metaMap = readStoredTaskMetaMap();
+  const completionReports = readStoredCompletionReports();
+  const reportsById = new Map(load().map((r) => [r.id, r]));
   return loadTasks()
-    .filter((t) => t.orgId === session.orgId)
-    .map(computeTaskOverdue);
+    .filter((t) => {
+      if (t.orgId !== session.orgId) return false;
+      const ref = t.reportRef?.trim();
+      if (!ref || ref === "Direct Assignment") return true;
+      const linked = reportsById.get(ref);
+      return Boolean(linked && visible(session, linked));
+    })
+    .map((t) => enrichTaskProgress(t, metaMap, completionReports));
 }
 
 export async function createProviderTask(
@@ -2026,7 +2166,25 @@ export async function createProviderTask(
   if (worker.isActive === false) return "Cannot assign a task to an inactive worker.";
 
   const cleanRef = input.reportRef?.trim() ?? "";
-  const linkedReport = cleanRef ? load().find((r) => r.id === cleanRef) : undefined;
+  const allTasks = loadTasks();
+  const allReports = load();
+  const completionReports = readStoredCompletionReports();
+  const linkedReport = cleanRef ? allReports.find((r) => r.id === cleanRef) : undefined;
+
+  if (cleanRef && cleanRef !== "Direct Assignment") {
+    if (!linkedReport || !visible(session, linkedReport)) {
+      return "This report is not assigned to your organization or does not match your service category.";
+    }
+    const existingForIssue = allTasks.find((t) => t.reportRef?.trim() === cleanRef);
+    if (existingForIssue) {
+      return `Issue ${cleanRef} is already assigned to ${existingForIssue.assignedToName}. Each issue can only be assigned to one worker.`;
+    }
+    const busyTask = findActiveIssueTaskForWorker(worker.id, allTasks, allReports, completionReports);
+    if (busyTask) {
+      return `${worker.name} is already assigned to issue ${busyTask.reportRef}. Each worker can handle only one active issue at a time.`;
+    }
+  }
+
   const orgName = loadOrgs().find((o) => o.id === session.orgId)?.name ?? session.orgId;
   const now = new Date().toISOString();
   const task: WorkerTask = {
@@ -2046,6 +2204,8 @@ export async function createProviderTask(
     assignedToUsername: worker.username,
     assignedByName: session.name,
     status: "pending",
+    progressPercent: 0,
+    progressNote: "",
     priority: input.priority ?? "medium",
     dueDate: input.dueDate || null,
     completedAt: null,
@@ -2054,7 +2214,24 @@ export async function createProviderTask(
     createdAt: now,
     updatedAt: now,
   };
-  saveTasks([task, ...loadTasks()]);
+  saveTasks([task, ...allTasks]);
+  if (linkedReport && linkedReport.orgId === session.orgId) {
+    const reports = load();
+    const targetReport = reports.find((r) => r.id === linkedReport.id);
+    if (targetReport) {
+      targetReport.notes = targetReport.notes ?? [];
+      targetReport.notes.push({
+        by: session.name,
+        text: `Assigned field worker ${worker.name} (@${worker.username}) to resolve this issue.`,
+        at: now,
+      });
+      if (targetReport.status === "assigned") {
+        targetReport.status = "in_progress";
+        targetReport.history.push({ status: "in_progress", at: now });
+      }
+      save(reports);
+    }
+  }
   saveNotifications([
     {
       id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -2180,8 +2357,13 @@ export async function updateWorkerTaskProgress(
     return "Completed tasks cannot be reopened.";
   }
   task.status = update.status;
-  task.progressPercent = Math.min(100, Math.max(0, update.progressPercent));
-  task.progressNote = update.progressNote.trim();
+  task.progressPercent =
+    update.status === "completed"
+      ? 100
+      : Math.min(100, Math.max(0, Math.round(update.progressPercent)));
+  if (update.progressNote.trim()) {
+    task.progressNote = update.progressNote.trim();
+  }
   task.checklist = [...update.checklist];
   if (update.status === "completed" && !task.completedAt) task.completedAt = new Date().toISOString();
   task.updatedAt = new Date().toISOString();
@@ -2214,11 +2396,35 @@ export async function updateWorkerTaskStatus(
     return "Completed tasks cannot be reopened.";
   }
   const oldStatus = task.status;
+  const now = new Date().toISOString();
   task.status = status;
-  if (completionNotes.trim()) task.completionNotes = completionNotes.trim();
-  if (status === "completed" && !task.completedAt) task.completedAt = new Date().toISOString();
-  task.updatedAt = new Date().toISOString();
+  if (status === "completed") {
+    task.progressPercent = 100;
+  } else if (status === "in_progress" && (!task.progressPercent || task.progressPercent === 0)) {
+    task.progressPercent = 35;
+  } else if (status === "pending") {
+    task.progressPercent = 0;
+  }
+  if (completionNotes.trim()) {
+    task.completionNotes = completionNotes.trim();
+    task.progressNote = completionNotes.trim();
+  }
+  if (status === "completed" && !task.completedAt) task.completedAt = now;
+  task.updatedAt = now;
   saveTasks(tasks);
+  if (status === "completed" && oldStatus !== "completed" && task.reportRef && task.reportRef !== "Direct Assignment") {
+    const reports = load();
+    const targetReport = reports.find((r) => r.id === task.reportRef);
+    if (targetReport) {
+      targetReport.notes = targetReport.notes ?? [];
+      targetReport.notes.push({
+        by: task.assignedToName,
+        text: `Worker ${task.assignedToName} completed field work and submitted a report awaiting provider review.`,
+        at: now,
+      });
+      save(reports);
+    }
+  }
   recordMockAudit(session, "task_status_changed", "task", task.id, { from: oldStatus, to: status });
   return computeTaskOverdue(task);
 }

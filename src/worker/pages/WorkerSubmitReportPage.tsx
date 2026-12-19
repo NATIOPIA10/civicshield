@@ -1,6 +1,7 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../../components/ui";
+import { ImageUploadPreview } from "../components/ImageUploadPreview";
 import { useWorkerData } from "../context/WorkerDataContext";
 import type { ReportAttachmentImage } from "../types/worker";
 
@@ -20,33 +21,6 @@ export function WorkerSubmitReportPage() {
   useEffect(() => {
     if (taskId) setSelectedTaskId(taskId);
   }, [taskId]);
-
-  const handleImages = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    try {
-      const loaded = await Promise.all(
-        files.map(
-          (file) =>
-            new Promise<ReportAttachmentImage>((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve({
-                id: `img-${Date.now()}-${file.name}`,
-                name: file.name,
-                data: String(reader.result ?? ""),
-                type: file.type,
-                size: file.size,
-              });
-              reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
-              reader.readAsDataURL(file);
-            })
-        )
-      );
-      setImages((current) => [...current, ...loaded]);
-      setError("");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not read the selected image.");
-    }
-  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -81,7 +55,10 @@ export function WorkerSubmitReportPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <Link to="/staff/worker" className="link text-sm">Back to dashboard</Link>
-      <h1 className="mb-6 mt-2 text-3xl font-bold">Submit Completion Report</h1>
+      <h1 className="mt-2 text-3xl font-bold">Submit Solved Issue Report</h1>
+      <p className="mb-6 mt-2 text-sm text-muted">
+        Submit the completed work and photo evidence for your service provider to review and approve before sending to City Administration.
+      </p>
       <form onSubmit={submit} className="card grid gap-5 p-5 sm:p-7">
         <div>
           <label htmlFor="completion-task" className="block text-sm font-semibold">Select Assigned Task</label>
@@ -147,36 +124,7 @@ export function WorkerSubmitReportPage() {
           />
         </div>
 
-        <div>
-          <label htmlFor="worker-report-images" className="block text-sm font-semibold">Repair photos</label>
-          <input
-            id="worker-report-images"
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={handleImages}
-            className="mt-2 block w-full text-sm"
-          />
-          {images.length > 0 && (
-            <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-              {images.map((image) => (
-                <li key={image.id} className="rounded-lg border border-line p-3">
-                  {image.data && <img src={image.data} alt={image.name} className="mb-2 max-h-40 rounded object-cover" />}
-                  <div className="flex items-center justify-between gap-2 text-sm">
-                    <span>{image.name}</span>
-                    <button
-                      type="button"
-                      className="link"
-                      onClick={() => setImages((current) => current.filter((entry) => entry.id !== image.id))}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <ImageUploadPreview images={images} onChange={setImages} />
 
         {error && <Alert tone="error" role="alert">{error}</Alert>}
         <button type="submit" disabled={saving || tasks.length === 0} className="btn btn-primary">

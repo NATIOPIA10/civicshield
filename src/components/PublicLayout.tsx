@@ -10,7 +10,7 @@ import { ThemeToggle } from "./ThemeToggle";
 const wrap = `w-full ${PAD}`;
 
 const navLink = ({ isActive }: { isActive: boolean }) =>
-  `rounded-lg px-3 py-2 text-sm font-medium ${isActive ? "bg-civic-soft text-civic-dark" : "text-muted hover:bg-paper hover:text-ink"}`;
+  `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${isActive ? "bg-civic-soft text-civic-dark" : "text-muted hover:bg-paper hover:text-ink"}`;
 
 export default function PublicLayout() {
   const { t } = useTranslation("public");
@@ -26,7 +26,7 @@ export default function PublicLayout() {
 
       <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
         <div className={`${wrap} flex h-16 items-center justify-between gap-4`}>
-          <Link to="/" className="flex items-center gap-2.5" aria-label={t("CivicShield home")}>
+          <Link to="/" className="flex shrink-0 items-center gap-2.5" aria-label={t("CivicShield home")}>
             <Logo />
             <span className="leading-tight">
               <span className="block text-base font-bold tracking-tight sm:text-lg">CivicShield</span>
@@ -40,7 +40,7 @@ export default function PublicLayout() {
               <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
               <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
               <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
-              <Link to="/report" className="btn btn-primary btn-sm ml-2">{t("Report an issue")}</Link>
+              <Link to="/report" className="btn btn-primary btn-sm ml-2 whitespace-nowrap">{t("Report an issue")}</Link>
             </nav>
 
             <LanguageSwitcher />

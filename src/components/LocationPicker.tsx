@@ -34,8 +34,8 @@ export default function LocationPicker({
   const { t } = useTranslation("public");
   const [mapError, setMapError] = useState(false);
   return (
-    <div>
-      <MapContainer center={DILLA} zoom={13} scrollWheelZoom={false} className={`${compact ? "h-48" : "h-72 lg:h-[28rem]"} w-full rounded-lg border border-line`} aria-label={t(readOnly ? "Map preview of the selected report location" : "Map for choosing the problem location")}>
+    <div className="min-w-0">
+      <MapContainer center={DILLA} zoom={13} scrollWheelZoom={false} className={`${compact ? "h-48" : "h-72 lg:h-[23rem]"} w-full rounded-xl border border-line`} aria-label={t(readOnly ? "Map preview of the selected report location" : "Map for choosing the problem location")}>
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -46,15 +46,15 @@ export default function LocationPicker({
         {value && <CircleMarker center={[value.lat, value.lng]} radius={10} pathOptions={{ color: "#b42318", fillOpacity: 0.6 }} />}
       </MapContainer>
       {mapError && <p role="status" className="mt-2 text-sm text-muted">{t("Map tiles could not load. You can still describe the location above; the map pin is optional.")}</p>}
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <span className="text-muted" aria-live="polite">
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+        <span className="tabular-nums text-muted" aria-live="polite">
           {readOnly
             ? t("Selected marker shown. Exact coordinates are private and available only to authorized staff.")
             : value
               ? t("Pin set at {{latitude}}, {{longitude}}", { latitude: value.lat.toFixed(5), longitude: value.lng.toFixed(5) })
               : t("Tap the map to place a pin on the exact spot.")}
         </span>
-        {value && !readOnly && <button type="button" onClick={() => onChange(null)} className="link">{t("Remove pin")}</button>}
+        {value && !readOnly && <button type="button" onClick={() => onChange(null)} className="link whitespace-nowrap font-medium">{t("Remove pin")}</button>}
       </div>
     </div>
   );

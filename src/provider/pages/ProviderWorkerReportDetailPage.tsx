@@ -277,12 +277,56 @@ export function ProviderWorkerReportDetailPage() {
               )}
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || report.status === "approved"}
                 onClick={() => void handleDecision("approved")}
                 className="btn btn-primary btn-sm w-full"
               >
-                Approve worker report
+                {report.status === "approved" ? "Approved" : "Approve worker report"}
               </button>
+              {citizenReport &&
+                report.status !== "approved" &&
+                ["assigned", "in_progress", "returned"].includes(citizenReport.status) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setFeedback(null);
+                      const approved = await reviewWorkerCompletionReport(
+                        session,
+                        report.id,
+                        "approved",
+                        reviewComment
+                      );
+                      if (!approved.ok) {
+                        setBusy(false);
+                        setFeedback({ tone: "error", text: approved.error });
+                        return;
+                      }
+                      setReport(approved.report);
+                      setReviewComment("");
+                      const sent = await submitWorkerReportToAdmin(
+                        session,
+                        citizenReport.id,
+                        approved.report,
+                        adminSummary
+                      );
+                      setBusy(false);
+                      if (!sent.ok) {
+                        setFeedback({ tone: "error", text: sent.error });
+                        return;
+                      }
+                      setCitizenReport(sent.report);
+                      setFeedback({
+                        tone: "success",
+                        text: `Approved worker report and sent ${citizenReport.id} to City Administration.`,
+                      });
+                    }}
+                    className="btn btn-secondary btn-sm w-full"
+                  >
+                    Approve &amp; send to admin
+                  </button>
+                )}
               <button
                 type="button"
                 disabled={busy}
