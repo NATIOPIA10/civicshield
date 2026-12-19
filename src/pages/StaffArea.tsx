@@ -67,11 +67,11 @@ export default function StaffReports() {
   const rows = (reports ?? []).filter(
     (r) =>
       (!active.statuses || active.statuses.includes(r.status)) &&
-      (category === "all" || r.category === category) &&
-      (org === "all" || r.orgId === org) &&
+      (!admin || category === "all" || r.category === category) &&
+      (!admin || org === "all" || r.orgId === org) &&
       matches(r)
   );
-  const filtering = category !== "all" || org !== "all";
+  const filtering = admin && (category !== "all" || org !== "all");
   const orgIndex = (id?: string) => Math.max(0, orgs.findIndex((o) => o.id === id));
 
   return (
@@ -143,21 +143,23 @@ export default function StaffReports() {
           </div>
 
           <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-            <div>
-              <label htmlFor="l-cat" className="mb-1 block text-xs font-semibold text-muted">{t("Category")}</label>
-              <select id="l-cat" value={category} onChange={(e) => setCategory(e.target.value as CategoryId | "all")} className={sel}>
-                <option value="all">{t("All categories")}</option>
-                {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{t(c.label)}</option>)}
-              </select>
-            </div>
             {admin && (
-              <div>
-                <label htmlFor="l-org" className="mb-1 block text-xs font-semibold text-muted">{t("Organization")}</label>
-                <select id="l-org" value={org} onChange={(e) => setOrg(e.target.value)} className={sel}>
-                  <option value="all">{t("All organizations")}</option>
-                  {orgs.map((o) => <option key={o.id} value={o.id}>{t(o.name)}</option>)}
-                </select>
-              </div>
+              <>
+                <div>
+                  <label htmlFor="l-cat" className="mb-1 block text-xs font-semibold text-muted">{t("Category")}</label>
+                  <select id="l-cat" value={category} onChange={(e) => setCategory(e.target.value as CategoryId | "all")} className={sel}>
+                    <option value="all">{t("All categories")}</option>
+                    {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{t(c.label)}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="l-org" className="mb-1 block text-xs font-semibold text-muted">{t("Organization")}</label>
+                  <select id="l-org" value={org} onChange={(e) => setOrg(e.target.value)} className={sel}>
+                    <option value="all">{t("All organizations")}</option>
+                    {orgs.map((o) => <option key={o.id} value={o.id}>{t(o.name)}</option>)}
+                  </select>
+                </div>
+              </>
             )}
             {filtering && (
               <button type="button" onClick={() => { setCategory("all"); setOrg("all"); }} className="link pb-2 text-sm">{t("Clear filters")}</button>

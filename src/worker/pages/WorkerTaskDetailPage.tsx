@@ -63,10 +63,15 @@ export function WorkerTaskDetailPage() {
 
   return (
     <div className="grid gap-6">
-      <header>
-        <Link to="/staff/worker/tasks" className="link text-sm">Back to assigned tasks</Link>
-        <h1 className="mt-2 text-3xl font-bold">{task.title}</h1>
-        {task.description && <p className="mt-2 text-muted">{task.description}</p>}
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Link to="/staff/worker/tasks" className="link text-sm">Back to assigned tasks</Link>
+          <h1 className="mt-2 text-3xl font-bold">{task.title}</h1>
+          {task.description && <p className="mt-2 text-muted">{task.description}</p>}
+        </div>
+        <Link to={`/staff/worker/submit-report/${task.id}`} className="btn btn-primary btn-sm">
+          Submit solved issue report
+        </Link>
       </header>
 
       <section className="card rounded-2xl p-5 sm:p-6">

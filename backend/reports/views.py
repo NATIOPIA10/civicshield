@@ -272,7 +272,13 @@ class StaffReportListView(APIView):
         ).all()
 
         if request.user.role == "provider":
-            reports = reports.filter(organization=request.user.organization)
+            if request.user.organization_id is None:
+                reports = reports.none()
+            else:
+                reports = reports.filter(
+                    organization_id=request.user.organization_id,
+                    category=request.user.organization.category,
+                )
 
         status_filter = request.query_params.get("status")
         category = request.query_params.get("category")
@@ -307,8 +313,13 @@ class StaffReportDetailView(APIView):
         )
         if report is None:
             return None
-        if request.user.role == "provider" and report.organization_id != request.user.organization_id:
-            return None
+        if request.user.role == "provider":
+            if (
+                request.user.organization_id is None
+                or report.organization_id != request.user.organization_id
+                or report.category != request.user.organization.category
+            ):
+                return None
         if request.user.role == "worker":
             return None
         return report

@@ -66,12 +66,12 @@ declare global {
 
 function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
-    <section className="card p-5 sm:p-7" aria-labelledby={`report-section-${n}`}>
+    <section className="card min-w-0 p-5 sm:p-6" aria-labelledby={`report-section-${n}`}>
       <div className="flex items-center gap-3">
-        <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-civic text-sm font-bold text-white">{n}</span>
-        <h2 id={`report-section-${n}`} className="text-xl font-semibold tracking-tight">{title}</h2>
+        <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-civic text-sm font-bold text-white">{n}</span>
+        <h2 id={`report-section-${n}`} className="text-lg font-semibold tracking-tight sm:text-xl">{title}</h2>
       </div>
-      <div className="mt-5">{children}</div>
+      <div className="mt-5 min-w-0">{children}</div>
     </section>
   );
 }
@@ -144,6 +144,7 @@ export default function ReportForm() {
   const timerRef = useRef<number | null>(null);
   const cancelledRef = useRef(false);
   const [area, setArea] = useState("");
+  const areaInputRef = useRef<HTMLInputElement>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [photo, setPhoto] = useState<PhotoValue | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -264,6 +265,25 @@ export default function ReportForm() {
     setVoiceMessage(t("Transcription added. Review and edit it in the description field."));
   };
 
+  const formatPinnedArea = (point: { lat: number; lng: number }) =>
+    `Near Dilla City (${point.lat.toFixed(5)}, ${point.lng.toFixed(5)})`;
+
+  const clearError = (key: string) => {
+    setErrors((previous) => {
+      if (!(key in previous)) return previous;
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const handleCoordsChange = (nextCoords: { lat: number; lng: number } | null) => {
+    setCoords(nextCoords);
+    if (nextCoords) {
+      clearError("area");
+    }
+  };
+
   const useLocation = () => {
     if (!navigator.geolocation) {
       setGeoMsg(t("This device cannot share its location. Describe the place in the box above instead."));
@@ -272,7 +292,7 @@ export default function ReportForm() {
     setGeoMsg(t("Finding your location..."));
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        setCoords({ lat: position.coords.latitude, lng: position.coords.longitude });
+        handleCoordsChange({ lat: position.coords.latitude, lng: position.coords.longitude });
         setGeoMsg(t("Location added."));
       },
       () => setGeoMsg(t("Location permission was not granted. You can still describe the place or select a map pin.")),
@@ -292,11 +312,21 @@ export default function ReportForm() {
       }
     }
     if (target === 2 || target === 3) {
-      const trimmedArea = area.trim();
-      if (!trimmedArea) nextErrors.area = t("Say where the problem is, such as a street, kebele or landmark.");
-      else if (trimmedArea.length > MAX_AREA) nextErrors.area = t("Keep the location description under 200 characters.");
+      let effectiveArea = area.trim();
+      if (!effectiveArea && coords) {
+        effectiveArea = formatPinnedArea(coords);
+        setArea(effectiveArea);
+      }
+      if (!effectiveArea) {
+        nextErrors.area = t("Say where the problem is, such as a street, kebele or landmark.");
+      } else if (effectiveArea.length > MAX_AREA) {
+        nextErrors.area = t("Keep the location description under 200 characters.");
+      }
     }
     setErrors(nextErrors);
+    if (nextErrors.area) {
+      window.requestAnimationFrame(() => areaInputRef.current?.focus());
+    }
     return Object.keys(nextErrors).length === 0;
   };
 
@@ -323,10 +353,11 @@ export default function ReportForm() {
     setBusy(true);
     setSubmitError("");
     try {
+      const effectiveArea = area.trim() || (coords ? formatPinnedArea(coords) : "");
       const response = await submitReportToBackend({
         category: category as CategoryId,
         description: description.trim(),
-        area: area.trim(),
+        area: effectiveArea,
         ...(coords ?? {}),
         photoFile: photo?.file,
       });
@@ -436,11 +467,11 @@ export default function ReportForm() {
   const missing = Math.max(0, MIN_DESCRIPTION - description.trim().length);
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="w-full min-w-0">
       <header className="mb-7">
-        <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-civic">{t("CivicShield · Dilla City")}</p>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{t("Report a public-service problem")}</h1>
-        <p className="mt-3 max-w-3xl text-muted">{t("Help improve public services in Dilla City. Submit a report in a few simple steps. You do not need an account.")}</p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-civic">{t("CivicShield · Dilla City")}</p>
+        <h1 className="text-balance text-3xl font-bold tracking-tight sm:text-4xl">{t("Report a public-service problem")}</h1>
+        <p className="mt-2.5 max-w-2xl text-pretty text-muted">{t("Help improve public services in Dilla City. Submit a report in a few simple steps. You do not need an account.")}</p>
       </header>
 
       {backendUnavailable && (
@@ -454,7 +485,7 @@ export default function ReportForm() {
       )}
 
       <nav aria-label={t("Report steps")} className="mb-6">
-        <ol className="grid grid-cols-3 gap-2">
+        <ol className="grid grid-cols-3 gap-2.5 sm:gap-3">
           {[
             t("Describe the issue"),
             t("Location and evidence"),
@@ -464,21 +495,21 @@ export default function ReportForm() {
             const current = step === number;
             const previous = step > number;
             return (
-              <li key={label}>
+              <li key={label} className="min-w-0">
                 <button
                   type="button"
                   aria-current={current ? "step" : undefined}
                   disabled={!previous}
                   onClick={() => goToStep(number)}
-                  className={`flex min-h-12 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold sm:text-sm ${
+                  className={`flex min-h-12 w-full items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors sm:text-sm ${
                     current ? "border-civic bg-civic-soft text-civic-dark" : previous ? "border-line bg-surface text-ink hover:border-civic" : "border-line bg-paper text-muted"
                   } disabled:cursor-default`}
                 >
                   <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs ${current || previous ? "bg-civic text-white" : "bg-line text-muted"}`}>
                     {previous ? <Icon name="check" className="h-4 w-4" /> : number}
                   </span>
-                  <span className="hidden sm:inline">{label}</span>
-                  <span className="sm:hidden">{t("Step {{number}}", { number })}</span>
+                  <span className="hidden truncate sm:inline">{label}</span>
+                  <span className="whitespace-nowrap sm:hidden">{t("Step {{number}}", { number })}</span>
                 </button>
               </li>
             );
@@ -487,37 +518,38 @@ export default function ReportForm() {
       </nav>
 
       {submitError && <div className="mb-5"><Alert tone="error" role="alert">{submitError}</Alert></div>}
-      {Object.keys(errors).length > 0 && !submitError && (
+      {Object.values(errors).some(Boolean) && !submitError && (
         <div className="mb-5"><Alert tone="error" role="alert">{t("Please check the fields marked below, then continue.")}</Alert></div>
       )}
 
       <form onSubmit={submit} noValidate aria-busy={busy}>
         {step === 1 && (
           <div className="grid gap-6">
-            <Section n={1} title={t("Choose a category")}>
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:items-start">
+              <Section n={1} title={t("Choose a category")}>
               <fieldset>
                 <legend className="mb-3 text-sm text-muted">{t("Choose the service affected by the problem.")}</legend>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
                   {CATEGORIES.map((item) => (
                     <label
                       key={item.id}
-                      className="group flex min-h-24 cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-4 transition hover:border-civic hover:shadow-sm has-[:checked]:border-civic has-[:checked]:bg-civic-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-civic"
+                      className="group flex min-h-20 min-w-0 cursor-pointer items-start gap-3 overflow-hidden rounded-xl border border-line bg-surface p-4 transition hover:border-civic hover:shadow-sm has-[:checked]:border-civic has-[:checked]:bg-civic-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-civic"
                     >
                       <input
                         type="radio"
                         name="category"
                         value={item.id}
                         checked={category === item.id}
-                        onChange={() => { setCategory(item.id); setErrors((previous) => ({ ...previous, category: "" })); }}
+                        onChange={() => { setCategory(item.id); clearError("category"); }}
                         aria-describedby={errors.category ? "category-error" : undefined}
                         className="sr-only"
                       />
                       <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-civic-soft text-civic group-has-[:checked]:bg-surface">
                         <Icon name={CATEGORY_ICON[item.id]} className="h-5 w-5" />
                       </span>
-                      <span>
-                        <span className="block font-semibold">{t(categoryLabel(item.id, item.label))}</span>
-                        <span className="mt-1 block text-sm text-muted">{t(item.hint)}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words font-semibold leading-snug">{t(categoryLabel(item.id, item.label))}</span>
+                        <span className="mt-1 block break-words text-sm leading-relaxed text-muted">{t(item.hint)}</span>
                       </span>
                     </label>
                   ))}
@@ -583,7 +615,7 @@ export default function ReportForm() {
                 rows={6}
                 maxLength={MAX_DESCRIPTION}
                 value={description}
-                onChange={(event) => { setDescription(event.target.value); setErrors((previous) => ({ ...previous, description: "" })); }}
+                onChange={(event) => { setDescription(event.target.value); clearError("description"); }}
                 aria-invalid={Boolean(errors.description)}
                 aria-describedby={`description-counter${errors.description ? " description-error" : ""}`}
                 placeholder={t("Explain the problem, when it started, and how it affects the area...")}
@@ -595,114 +627,136 @@ export default function ReportForm() {
                   {description.trim().length} / {MAX_DESCRIPTION} · {missing === 0 ? t("Minimum length reached") : t("{{length}} more characters needed", { length: missing })}
                 </span>
               </div>
-            </Section>
+              </Section>
+            </div>
             <div className="flex justify-end">
-              <button type="button" onClick={() => goToStep(2)} className="btn btn-primary min-h-12 px-6">{t("Continue to location")} <Icon name="arrow" className="h-4 w-4" /></button>
+              <button type="button" onClick={() => goToStep(2)} className="btn btn-primary min-h-12 whitespace-nowrap px-6">{t("Continue to location")} <Icon name="arrow" className="h-4 w-4" /></button>
             </div>
           </div>
         )}
 
         {step === 2 && (
           <div className="grid gap-6">
-            <Section n={1} title={t("Where is the problem located?")}>
-              <label htmlFor="area" className="block text-sm font-semibold">{t("Location description")}</label>
-              <p className="mt-1 text-sm text-muted">{t("Enter a street, kebele, neighborhood, or nearby landmark. This description is required.")}</p>
-              <input
-                id="area"
-                value={area}
-                maxLength={MAX_AREA}
-                onChange={(event) => { setArea(event.target.value); setErrors((previous) => ({ ...previous, area: "" })); }}
-                aria-invalid={Boolean(errors.area)}
-                aria-describedby={errors.area ? "area-error" : undefined}
-                placeholder={t("For example, near the main market or on School Road")}
-                className="input mt-3 min-h-12"
-              />
-              {fieldError("area")}
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold">{t("Select a map pin (optional)")}</h3>
-                  <p className="mt-1 text-sm text-muted">{t("Tap the map to add a marker. You can move it by selecting another spot or remove it. Exact coordinates are shared only with authorized staff.")}</p>
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start">
+              <Section n={1} title={t("Where is the problem located?")}>
+                <label htmlFor="area" className="block text-sm font-semibold">{t("Location description")}</label>
+                <p className="mt-1 text-sm text-muted">{t("Enter a street, kebele, neighborhood, or nearby landmark. Or drop a pin on the map below.")}</p>
+                <input
+                  ref={areaInputRef}
+                  id="area"
+                  value={area}
+                  maxLength={MAX_AREA}
+                  onChange={(event) => { setArea(event.target.value); clearError("area"); }}
+                  aria-invalid={Boolean(errors.area)}
+                  aria-describedby={errors.area ? "area-error" : undefined}
+                  placeholder={t("For example, near the main market or on School Road")}
+                  className="input mt-2.5 min-h-12"
+                />
+                {coords && !area.trim() && (
+                  <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                    <span>{t("Map pin selected. You can continue now or add a landmark name.")}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setArea(formatPinnedArea(coords));
+                        clearError("area");
+                      }}
+                      className="link font-semibold"
+                    >
+                      {t("Fill from pin")}
+                    </button>
+                  </p>
+                )}
+                {fieldError("area")}
+                <div className="mt-5 flex flex-wrap items-start justify-between gap-3 border-t border-line pt-4">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-semibold">{t("Select a map pin (optional)")}</h3>
+                    <p className="mt-0.5 text-xs text-muted">{t("Tap the map to add a marker. Exact coordinates are shared only with authorized staff.")}</p>
+                  </div>
+                  <button type="button" onClick={useLocation} className="btn btn-secondary btn-sm min-h-10 shrink-0 whitespace-nowrap">
+                    <Icon name="pin" className="h-4 w-4" /> {t("Use my current location")}
+                  </button>
                 </div>
-                <button type="button" onClick={useLocation} className="btn btn-ghost min-h-11">
-                  <Icon name="pin" className="h-4 w-4" /> {t("Use my current location")}
-                </button>
+                <div className="mt-3"><LocationPicker value={coords} onChange={handleCoordsChange} /></div>
+                {geoMsg && <p role="status" className="mt-2 text-sm text-muted">{geoMsg}</p>}
+              </Section>
+
+              <div className="grid min-w-0 gap-5">
+                <Section n={2} title={t("Add a photo (optional)")}>
+                  <PhotoUpload
+                    id="photo"
+                    label={t("Photo evidence")}
+                    hint={t("JPG, PNG or WebP, up to 5 MB. Do not include faces or personal information if possible. Your photo is private by default and is only available to authorized staff during investigation.")}
+                    value={photo}
+                    onChange={setPhoto}
+                  />
+                  {fieldError("photo")}
+                </Section>
+
+                <Alert tone="info">
+                  {t("Your privacy matters. Your report and uploaded photos are private by default. Authorized city staff and the responsible service institution can access them to investigate and resolve the problem. Only approved, privacy-reviewed information may appear on the public issues page.")}
+                </Alert>
               </div>
-              <div className="mt-3"><LocationPicker value={coords} onChange={setCoords} /></div>
-              {geoMsg && <p role="status" className="mt-2 text-sm text-muted">{geoMsg}</p>}
-              <p className="mt-3 text-xs text-muted">{t("A map pin is optional. You can submit even if location services are unavailable or permission is denied.")}</p>
-            </Section>
+            </div>
 
-            <Section n={2} title={t("Add a photo (optional)")}>
-              <PhotoUpload
-                id="photo"
-                label={t("Photo evidence")}
-                hint={t("JPG, PNG or WebP, up to 5 MB. Do not include faces or personal information if possible. Your photo is private by default and is only available to authorized staff during investigation.")}
-                value={photo}
-                onChange={setPhoto}
-              />
-              {fieldError("photo")}
-            </Section>
-
-            <Alert tone="info">
-              {t("Your privacy matters. Your report and uploaded photos are private by default. Authorized city staff and the responsible service institution can access them to investigate and resolve the problem. Only approved, privacy-reviewed information may appear on the public issues page.")}
-            </Alert>
-
-            <div className="flex flex-wrap justify-between gap-3">
-              <button type="button" onClick={() => goToStep(1)} className="btn btn-secondary min-h-12 px-6">{t("Back to description")}</button>
-              <button type="button" onClick={() => goToStep(3)} className="btn btn-primary min-h-12 px-6">{t("Review report")} <Icon name="arrow" className="h-4 w-4" /></button>
+            <div className="flex flex-wrap justify-between gap-3 border-t border-line pt-5">
+              <button type="button" onClick={() => goToStep(1)} className="btn btn-secondary min-h-12 whitespace-nowrap px-6">{t("Back to description")}</button>
+              <button type="button" onClick={() => goToStep(3)} className="btn btn-primary min-h-12 whitespace-nowrap px-6">{t("Review report")} <Icon name="arrow" className="h-4 w-4" /></button>
             </div>
           </div>
         )}
 
         {step === 3 && (
           <div className="grid gap-6">
-            <Section n={1} title={t("Review your report")}>
-              <dl className="divide-y divide-line">
-                <SummaryRow label={t("Category")} onEdit={() => goToStep(1)}>
-                  <span className="inline-flex items-center gap-2 font-semibold">
-                    {category && <Icon name={CATEGORY_ICON[category]} className="h-5 w-5 shrink-0 text-civic" />}
-                    {category ? t(categoryLabel(category, CATEGORIES.find((item) => item.id === category)?.label ?? "")) : ""}
-                  </span>
-                </SummaryRow>
-                <SummaryRow label={t("Description")} onEdit={() => goToStep(1)}>{description.trim()}</SummaryRow>
-                <SummaryRow label={t("Location description")} onEdit={() => goToStep(2)}>{area.trim()}</SummaryRow>
-                <SummaryRow label={t("Map location")} onEdit={() => goToStep(2)}>
-                  {coords
-                    ? <LocationPicker value={coords} onChange={setCoords} readOnly compact />
-                    : t("No map pin added.")}
-                </SummaryRow>
-                <SummaryRow label={t("Photo")} onEdit={() => goToStep(2)}>
-                  {photo ? (
-                    <span className="flex min-w-0 items-center gap-3">
-                      <img src={photo.preview} alt={t("Selected photo preview")} className="h-20 w-20 shrink-0 rounded-lg border border-line object-cover" />
-                      <span className="min-w-0">
-                        <span className="block break-all font-medium">{photo.name}</span>
-                        <span className="mt-1 block text-sm text-muted">{formatSize(photo.size)}</span>
-                      </span>
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start">
+              <Section n={1} title={t("Review your report")}>
+                <dl className="divide-y divide-line">
+                  <SummaryRow label={t("Category")} onEdit={() => goToStep(1)}>
+                    <span className="inline-flex items-center gap-2 font-semibold">
+                      {category && <Icon name={CATEGORY_ICON[category]} className="h-5 w-5 shrink-0 text-civic" />}
+                      {category ? t(categoryLabel(category, CATEGORIES.find((item) => item.id === category)?.label ?? "")) : ""}
                     </span>
-                  ) : t("No photo attached.")}
-                </SummaryRow>
-              </dl>
-              <p className="mt-4 text-sm text-muted">{t("Check these details. You can go back to any step and make changes before sending.")}</p>
-            </Section>
+                  </SummaryRow>
+                  <SummaryRow label={t("Description")} onEdit={() => goToStep(1)}>{description.trim()}</SummaryRow>
+                  <SummaryRow label={t("Location description")} onEdit={() => goToStep(2)}>{area.trim()}</SummaryRow>
+                  <SummaryRow label={t("Map location")} onEdit={() => goToStep(2)}>
+                    {coords
+                      ? <LocationPicker value={coords} onChange={handleCoordsChange} readOnly compact />
+                      : t("No map pin added.")}
+                  </SummaryRow>
+                  <SummaryRow label={t("Photo")} onEdit={() => goToStep(2)}>
+                    {photo ? (
+                      <span className="flex min-w-0 items-center gap-3 overflow-hidden">
+                        <img src={photo.preview} alt={t("Selected photo preview")} className="h-20 w-20 shrink-0 rounded-lg border border-line object-cover" />
+                        <span className="min-w-0 flex-1 overflow-hidden">
+                          <span title={photo.name} className="line-clamp-2 block break-all text-sm font-medium">{photo.name}</span>
+                          <span className="mt-1 block text-xs tabular-nums text-muted">{formatSize(photo.size)}</span>
+                        </span>
+                      </span>
+                    ) : t("No photo attached.")}
+                  </SummaryRow>
+                </dl>
+                <p className="mt-4 text-sm text-muted">{t("Check these details. You can go back to any step and make changes before sending.")}</p>
+              </Section>
 
-            <Section n={2} title={t("Privacy and next steps")}>
-              <div className="rounded-xl border border-civic/25 bg-civic-soft/50 p-4 sm:p-5">
-                <div className="flex items-start gap-3">
-                  <Icon name="shield" className="mt-0.5 h-5 w-5 shrink-0 text-civic" />
-                  <p className="text-sm leading-6 text-ink">
-                    {t("Your privacy matters. Your report and uploaded photos are private by default. Authorized city staff and the responsible service institution can access them to investigate and resolve the problem. Only approved, privacy-reviewed information may appear on the public issues page.")}
-                  </p>
+              <Section n={2} title={t("Privacy and next steps")}>
+                <div className="rounded-xl border border-civic/25 bg-civic-soft/50 p-4 sm:p-5">
+                  <div className="flex items-start gap-3">
+                    <Icon name="shield" className="mt-0.5 h-5 w-5 shrink-0 text-civic" />
+                    <p className="text-sm leading-6 text-ink">
+                      {t("Your privacy matters. Your report and uploaded photos are private by default. Authorized city staff and the responsible service institution can access them to investigate and resolve the problem. Only approved, privacy-reviewed information may appear on the public issues page.")}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <p className="mt-4 text-sm leading-6 text-muted">
-                {t("A new report starts as submitted and must be reviewed by the City Administration. Submission does not automatically accept, assign, or resolve the report.")}
-              </p>
-            </Section>
+                <p className="mt-4 text-sm leading-6 text-muted">
+                  {t("A new report starts as submitted and must be reviewed by the City Administration. Submission does not automatically accept, assign, or resolve the report.")}
+                </p>
+              </Section>
+            </div>
 
-            <div className="flex flex-col-reverse justify-between gap-3 sm:flex-row">
-              <button type="button" disabled={busy} onClick={() => goToStep(2)} className="btn btn-secondary min-h-12 px-6">{t("Back and edit")}</button>
-              <button type="submit" disabled={busy || backendUnavailable} aria-busy={busy} className="btn btn-primary min-h-12 px-7">
+            <div className="flex flex-col-reverse justify-between gap-3 border-t border-line pt-5 sm:flex-row">
+              <button type="button" disabled={busy} onClick={() => goToStep(2)} className="btn btn-secondary min-h-12 whitespace-nowrap px-6">{t("Back and edit")}</button>
+              <button type="submit" disabled={busy || backendUnavailable} aria-busy={busy} className="btn btn-primary min-h-12 whitespace-nowrap px-7">
                 {busy && <span aria-hidden className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" />}
                 <span aria-live="polite">{busy ? t("Submitting report...") : t("Submit Report")}</span>
               </button>

@@ -4,6 +4,7 @@ import {
   getWorkerDashboard,
   markAllWorkerNotificationsRead,
   markWorkerNotificationRead,
+  updateWorkerTaskProgress,
   updateWorkerTaskStatus,
 } from "../../api/client";
 import type { WorkerDashboardData, WorkerTask, WorkerTaskStatus } from "../../types";
@@ -338,13 +339,15 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
             ? 100
             : existing.progressPercent;
 
+      const checklistToSave = input.checklist ?? existing.checklist;
+      const trimmedInputNote = input.note?.trim() ?? "";
       if (existing.status !== "completed" || nextStatus === "completed") {
-        const result = await updateWorkerTaskStatus(
-          session,
-          existing.id,
-          backendStatus,
-          input.note?.trim() ?? ""
-        );
+        const result = await updateWorkerTaskProgress(session, existing.id, {
+          status: backendStatus,
+          progressPercent: clampedProgress,
+          progressNote: trimmedInputNote,
+          checklist: checklistToSave.map((item) => item.label),
+        });
         if (typeof result === "string") return { ok: false, error: result };
       }
 
@@ -424,8 +427,16 @@ export function WorkerDataProvider({ children }: { children: ReactNode }) {
       if (!persistTaskMeta({ ...taskMetaMap, [taskId]: nextMeta })) {
         return { ok: false, error: "Could not save checklist to browser storage." };
       }
-      if (session && existing.status === "pending" && doneCount > 0) {
-        void updateWorkerTaskStatus(session, taskId, "in_progress").then(() => refreshData());
+      if (session && existing.status !== "completed") {
+        const nextStatus = nextMeta.status ?? existing.status;
+        const backendStatus: WorkerTaskStatus =
+          nextStatus === "on_hold" ? "in_progress" : nextStatus;
+        void updateWorkerTaskProgress(session, taskId, {
+          status: backendStatus,
+          progressPercent: nextMeta.progressPercent ?? existing.progressPercent,
+          progressNote: "",
+          checklist: nextChecklist.map((item) => item.label),
+        }).then(() => refreshData());
       }
 
       return {

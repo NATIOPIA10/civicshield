@@ -131,7 +131,7 @@ export default function TrackReport() {
     : "";
 
   return (
-    <div className="mx-auto w-full max-w-6xl">
+    <div className="w-full min-w-0">
       <PageHeader
         title={t("Track a report")}
         subtitle={t("Securely follow the progress of a report you submitted to CivicShield. Your Report ID and private tracking code are both required.")}
