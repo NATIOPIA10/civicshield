@@ -7,6 +7,14 @@
  * proxy during local development. Other unimplemented portal features retain
  * their local prototype behavior.
  */
+import {
+  formatEthiopianPhone,
+  validateEmailAddress,
+  validateEthiopianPhone,
+  validateFullName,
+  validateStrongPassword,
+  validateUniqueUsername,
+} from "../accountValidation";
 import { CATEGORIES, ORGS } from "../types";
 import type {
   AdminWorkersSummary,
@@ -850,42 +858,8 @@ function loadOrgs(): Organization[] {
   return [...ORGS];
 }
 
-function loadUsers(): StoredUser[] {
-  try {
-    const raw = localStorage.getItem(USER_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as (StoredUser & { password?: string })[];
-      let migrated = false;
-      const normalized = parsed.map((u) => {
-        const next: StoredUser = {
-          id: u.id,
-          name: u.name,
-          username: u.username,
-          email: u.email ?? "",
-          phone: u.phone ?? "",
-          position: u.position ?? "",
-          role: u.role,
-          orgId: u.orgId,
-          availability: u.availability ?? (u.role === "worker" ? "on_duty" : undefined),
-          shift: u.shift ?? (u.role === "worker" ? "Day (08:00 – 17:00)" : undefined),
-          kebele: u.kebele ?? "",
-          isActive: u.isActive ?? true,
-          mustChangePassword: u.mustChangePassword ?? false,
-          createdAt: u.createdAt ?? new Date().toISOString(),
-          lastLogin: u.lastLogin ?? null,
-          passwordHash: u.passwordHash || (u.password ? mockHashPassword(u.password) : ""),
-        };
-        if (u.password || u.isActive === undefined) migrated = true;
-        return next;
-      });
-      if (migrated) saveUsers(normalized);
-      return normalized;
-    }
-  } catch {
-    /* use defaults */
-  }
-  const now = new Date().toISOString();
-  const seedUsers: StoredUser[] = [
+function buildSeedUsers(now: string): StoredUser[] {
+  return [
     {
       id: "u-admin",
       name: "City administrator",
@@ -914,6 +888,63 @@ function loadUsers(): StoredUser[] {
       passwordHash: mockHashPassword("provider12345"),
     })),
   ];
+}
+
+function loadUsers(): StoredUser[] {
+  const now = new Date().toISOString();
+  const seedUsers = buildSeedUsers(now);
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as (StoredUser & { password?: string })[];
+      if (Array.isArray(parsed)) {
+        let migrated = false;
+        const seedByUsername = new Map(seedUsers.map((s) => [s.username.toLowerCase(), s]));
+        const normalized = parsed.map((u) => {
+          const seedMatch = seedByUsername.get((u.username ?? "").toLowerCase());
+          const passwordHash =
+            u.passwordHash ||
+            (u.password ? mockHashPassword(u.password) : "") ||
+            seedMatch?.passwordHash ||
+            "";
+          if (!u.passwordHash && passwordHash) migrated = true;
+          const next: StoredUser = {
+            id: u.id,
+            name: u.name,
+            username: u.username,
+            email: u.email ?? "",
+            phone: u.phone ?? "",
+            position: u.position ?? "",
+            role: u.role,
+            orgId: u.orgId,
+            availability: u.availability ?? (u.role === "worker" ? "on_duty" : undefined),
+            shift: u.shift ?? (u.role === "worker" ? "Day (08:00 – 17:00)" : undefined),
+            kebele: u.kebele ?? "",
+            isActive: u.isActive ?? true,
+            mustChangePassword: u.mustChangePassword ?? false,
+            createdAt: u.createdAt ?? now,
+            lastLogin: u.lastLogin ?? null,
+            passwordHash,
+          };
+          if (u.password || u.isActive === undefined) migrated = true;
+          return next;
+        });
+
+        const existingUsernames = new Set(normalized.map((u) => u.username.toLowerCase()));
+        for (const seedUser of seedUsers) {
+          if (!existingUsernames.has(seedUser.username.toLowerCase())) {
+            normalized.push(seedUser);
+            migrated = true;
+          }
+        }
+
+        if (migrated) saveUsers(normalized);
+        return normalized;
+      }
+    }
+  } catch {
+    /* use defaults */
+  }
   saveUsers(seedUsers);
   return seedUsers;
 }
@@ -1310,6 +1341,13 @@ export async function listStaffUsers(): Promise<StaffUser[]> {
   return loadUsers().map(publicUser);
 }
 
+export function isUsernameAvailable(username: string): boolean {
+  const clean = username.trim();
+  if (!clean || /\s/.test(clean)) return false;
+  if (API_BASE) return true; // Verified server-side when live backend is connected.
+  return !loadUsers().some((u) => u.username.toLowerCase() === clean.toLowerCase());
+}
+
 export async function createStaffUser(input: {
   name: string;
   username: string;
@@ -1334,15 +1372,27 @@ export async function createStaffUser(input: {
   await wait(150);
   const users = loadUsers();
   const errors: Record<string, string> = {};
-  if (!input.name.trim()) errors.name = "Enter the person's name.";
-  if (!input.username.trim()) errors.username = "Enter a username.";
-  else if (users.some((u) => u.username.toLowerCase() === input.username.trim().toLowerCase())) errors.username = "This username is already taken.";
-  if (input.password.length < 8) errors.password = "Use at least 8 characters.";
+  const existingUsernames = users.map((u) => u.username);
+  const existingEmails = users.map((u) => u.email ?? "").filter(Boolean);
+  const formattedPhone = formatEthiopianPhone(input.phone ?? "");
+
+  const nameErr = validateFullName(input.name);
+  if (nameErr) errors.name = nameErr;
+
+  const usernameErr = validateUniqueUsername(input.username, existingUsernames);
+  if (usernameErr) errors.username = usernameErr;
+
+  const phoneErr = validateEthiopianPhone(formattedPhone, true);
+  if (phoneErr) errors.phone = phoneErr;
+
+  const emailErr = validateEmailAddress(input.email ?? "", existingEmails, true);
+  if (emailErr) errors.email = emailErr;
+
+  const passwordErr = validateStrongPassword(input.password);
+  if (passwordErr) errors.password = passwordErr;
+
   if ((input.role === "provider" || input.role === "worker") && !loadOrgs().some((o) => o.id === input.orgId)) {
     errors.orgId = "Choose an organization for a service-provider account.";
-  }
-  if (input.email?.trim() && users.some((u) => u.email?.toLowerCase() === input.email!.trim().toLowerCase())) {
-    errors.email = "This email address is already in use.";
   }
   if (Object.keys(errors).length) return errors;
 
@@ -1350,8 +1400,8 @@ export async function createStaffUser(input: {
     id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     name: input.name.trim(),
     username: input.username.trim(),
-    email: input.email?.trim().toLowerCase() ?? "",
-    phone: input.phone?.trim() ?? "",
+    email: input.email!.trim().toLowerCase(),
+    phone: formattedPhone,
     position: input.position?.trim() ?? "",
     role: input.role,
     orgId: input.role === "admin" ? undefined : input.orgId,
@@ -1392,11 +1442,22 @@ export async function updateAdminUser(
   }
   const wasActive = target.isActive ?? true;
   if (patch.name !== undefined) {
-    if (!patch.name.trim()) return "Name cannot be empty.";
+    const nameErr = validateFullName(patch.name);
+    if (nameErr) return nameErr;
     target.name = patch.name.trim();
   }
-  if (patch.email !== undefined) target.email = patch.email.trim().toLowerCase();
-  if (patch.phone !== undefined) target.phone = patch.phone.trim();
+  if (patch.email !== undefined) {
+    const existingEmails = users.filter((u) => u.id !== target.id).map((u) => u.email ?? "").filter(Boolean);
+    const emailErr = validateEmailAddress(patch.email, existingEmails, false, target.email);
+    if (emailErr) return emailErr;
+    target.email = patch.email.trim().toLowerCase();
+  }
+  if (patch.phone !== undefined) {
+    const formattedPhone = patch.phone.trim() ? formatEthiopianPhone(patch.phone) : "";
+    const phoneErr = validateEthiopianPhone(formattedPhone, false);
+    if (phoneErr) return phoneErr;
+    target.phone = formattedPhone;
+  }
   if (patch.position !== undefined) target.position = patch.position.trim();
   if (patch.isActive !== undefined) target.isActive = patch.isActive;
   saveUsers(users);
@@ -1427,7 +1488,8 @@ export async function resetAdminUserPassword(
   }
 
   await wait(120);
-  if (newPassword.length < 8) return { ok: false, error: "Use at least 8 characters." };
+  const passwordErr = validateStrongPassword(newPassword);
+  if (passwordErr) return { ok: false, error: passwordErr };
   const users = loadUsers();
   const target = users.find((u) => u.id === userId);
   if (!target) return { ok: false, error: "User not found." };
@@ -1712,17 +1774,27 @@ export async function createProviderWorker(
   await wait(150);
   const users = loadUsers();
   const errors: Record<string, string> = {};
-  if (!input.name.trim()) errors.name = "Enter the worker's full name.";
-  if (!input.username.trim()) errors.username = "Enter a unique username.";
-  else if (/\s/.test(input.username.trim())) errors.username = "Username cannot contain spaces.";
-  else if (users.some((u) => u.username.toLowerCase() === input.username.trim().toLowerCase())) {
-    errors.username = "This username is already taken.";
-  }
+  const existingUsernames = users.map((u) => u.username);
+  const existingEmails = users.map((u) => u.email ?? "").filter(Boolean);
+  const formattedPhone = formatEthiopianPhone(input.phone ?? "");
+
+  const nameErr = validateFullName(input.name);
+  if (nameErr) errors.name = nameErr;
+
+  const usernameErr = validateUniqueUsername(input.username, existingUsernames);
+  if (usernameErr) errors.username = usernameErr;
+
   if (!input.position.trim()) errors.position = "Enter a worker position or job title.";
-  if (input.password.length < 8) errors.password = "Use at least 8 characters.";
-  if (input.email?.trim() && users.some((u) => u.email?.toLowerCase() === input.email!.trim().toLowerCase())) {
-    errors.email = "This email address is already in use.";
-  }
+
+  const phoneErr = validateEthiopianPhone(formattedPhone, true);
+  if (phoneErr) errors.phone = phoneErr;
+
+  const emailErr = validateEmailAddress(input.email ?? "", existingEmails, true);
+  if (emailErr) errors.email = emailErr;
+
+  const passwordErr = validateStrongPassword(input.password);
+  if (passwordErr) errors.password = passwordErr;
+
   if (Object.keys(errors).length) return errors;
 
   const orgName = loadOrgs().find((o) => o.id === session.orgId)?.name ?? session.orgId;
@@ -1730,8 +1802,8 @@ export async function createProviderWorker(
     id: `u-w-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     name: input.name.trim(),
     username: input.username.trim(),
-    email: input.email?.trim().toLowerCase() ?? "",
-    phone: input.phone?.trim() ?? "",
+    email: input.email!.trim().toLowerCase(),
+    phone: formattedPhone,
     position: input.position.trim(),
     role: "worker",
     orgId: session.orgId,
@@ -1820,7 +1892,8 @@ export async function updateProviderWorker(
   if (!worker) return "Worker not found.";
   const wasActive = worker.isActive ?? true;
   if (patch.name !== undefined) {
-    if (!patch.name.trim()) return "Enter the worker's full name.";
+    const nameErr = validateFullName(patch.name);
+    if (nameErr) return nameErr;
     worker.name = patch.name.trim();
   }
   if (patch.position !== undefined) {
@@ -1828,13 +1901,17 @@ export async function updateProviderWorker(
     worker.position = patch.position.trim();
   }
   if (patch.email !== undefined) {
-    const cleanEmail = patch.email.trim().toLowerCase();
-    if (cleanEmail && users.some((u) => u.id !== worker.id && u.email?.toLowerCase() === cleanEmail)) {
-      return "This email address is already in use.";
-    }
-    worker.email = cleanEmail;
+    const existingEmails = users.filter((u) => u.id !== worker.id).map((u) => u.email ?? "").filter(Boolean);
+    const emailErr = validateEmailAddress(patch.email, existingEmails, false, worker.email);
+    if (emailErr) return emailErr;
+    worker.email = patch.email.trim().toLowerCase();
   }
-  if (patch.phone !== undefined) worker.phone = patch.phone.trim();
+  if (patch.phone !== undefined) {
+    const formattedPhone = patch.phone.trim() ? formatEthiopianPhone(patch.phone) : "";
+    const phoneErr = validateEthiopianPhone(formattedPhone, false);
+    if (phoneErr) return phoneErr;
+    worker.phone = formattedPhone;
+  }
   if (patch.isActive !== undefined) worker.isActive = patch.isActive;
   if (patch.availability !== undefined) worker.availability = patch.availability;
   if (patch.shift !== undefined) worker.shift = patch.shift.trim();
@@ -1867,7 +1944,8 @@ export async function resetProviderWorkerPassword(
   }
 
   await wait(120);
-  if (newPassword.length < 8) return { ok: false, error: "Use at least 8 characters." };
+  const passwordErr = validateStrongPassword(newPassword);
+  if (passwordErr) return { ok: false, error: passwordErr };
   const users = loadUsers();
   const worker = users.find(
     (x) => x.id === workerId && x.role === "worker" && x.orgId === session.orgId
