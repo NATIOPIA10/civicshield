@@ -8,7 +8,13 @@ import {
   resetAdminUserPassword,
   updateAdminUser,
 } from "../api/client";
+import {
+  hasNonLetterNameChars,
+  sanitizeFullNameInput,
+} from "../accountValidation";
+import { EthiopianPhoneInput } from "../components/EthiopianPhoneInput";
 import { Icon } from "../components/icons";
+import { PasswordStrength } from "../components/PasswordStrength";
 import StatCard from "../components/StatCard";
 import { Alert, AVATAR_TONES, ConfirmDialog, PageHeader, ToastList, ToastMessage } from "../components/ui";
 import { StaffRole, StaffUser } from "../types";
@@ -41,6 +47,7 @@ export default function UsersPage() {
     position: "",
   });
   const [showPassword, setShowPassword] = useState(false);
+  const [nameHint, setNameHint] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [ok, setOk] = useState("");
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -104,6 +111,7 @@ export default function UsersPage() {
         position: "",
       });
       setShowPassword(false);
+      setNameHint("");
       load();
     } else {
       setErrors(res as Record<string, string>);
@@ -351,7 +359,23 @@ export default function UsersPage() {
           <label htmlFor="n" className="mt-5 block text-sm font-semibold">
             {t("Full name")}
           </label>
-          <input id="n" value={form.name} onChange={(e) => set("name", e.target.value)} className="input mt-1" />
+          <input
+            id="n"
+            value={form.name}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setNameHint(
+                hasNonLetterNameChars(raw)
+                  ? "Only letters (A–Z, a–z) and spaces are allowed."
+                  : ""
+              );
+              set("name", sanitizeFullNameInput(raw));
+              setErrors((prev) => ({ ...prev, name: "" }));
+            }}
+            placeholder="e.g. Sara Bekele"
+            className="input mt-1"
+          />
+          {nameHint && !errors.name && <p className="mt-1 text-xs text-signal">{nameHint}</p>}
           {err("name")}
 
           <label htmlFor="un" className="mt-4 block text-sm font-semibold">
@@ -360,11 +384,58 @@ export default function UsersPage() {
           <input
             id="un"
             value={form.username}
-            onChange={(e) => set("username", e.target.value)}
+            onChange={(e) => {
+              set("username", e.target.value);
+              setErrors((prev) => ({ ...prev, username: "" }));
+            }}
             autoComplete="off"
             className="input mt-1"
           />
+          {(() => {
+            const clean = form.username.trim();
+            if (!clean || errors.username) return null;
+            if (/\s/.test(clean)) {
+              return <p className="mt-1 text-xs text-alert">{t("Username cannot contain spaces.")}</p>;
+            }
+            const taken = list.some((u) => u.username.toLowerCase() === clean.toLowerCase());
+            return taken ? (
+              <p className="mt-1 text-xs text-alert">{t("This username is already taken.")}</p>
+            ) : (
+              <p className="mt-1 text-xs text-civic-dark">Username is available.</p>
+            );
+          })()}
           {err("username")}
+
+          <label htmlFor="ph" className="mt-4 block text-sm font-semibold">
+            {t("Phone number")}
+          </label>
+          <EthiopianPhoneInput
+            id="ph"
+            value={form.phone}
+            invalid={Boolean(errors.phone)}
+            onChange={(val) => {
+              set("phone", val);
+              setErrors((prev) => ({ ...prev, phone: "" }));
+            }}
+          />
+          {err("phone")}
+
+          <label htmlFor="em" className="mt-4 block text-sm font-semibold">
+            {t("Email address")}
+          </label>
+          <input
+            id="em"
+            type="email"
+            value={form.email}
+            onChange={(e) => {
+              set("email", e.target.value);
+              setErrors((prev) => ({ ...prev, email: "" }));
+            }}
+            placeholder="name@example.com"
+            autoComplete="email"
+            className="input mt-1"
+          />
+          {err("email")}
 
           <label htmlFor="pw" className="mt-4 block text-sm font-semibold">
             {t("Password (at least 8 characters)")}
@@ -374,7 +445,10 @@ export default function UsersPage() {
               id="pw"
               type={showPassword ? "text" : "password"}
               value={form.password}
-              onChange={(e) => set("password", e.target.value)}
+              onChange={(e) => {
+                set("password", e.target.value);
+                setErrors((prev) => ({ ...prev, password: "" }));
+              }}
               autoComplete="new-password"
               className="input pr-16"
             />
@@ -387,6 +461,14 @@ export default function UsersPage() {
               {t(showPassword ? "Hide" : "Show")}
             </button>
           </div>
+          <PasswordStrength
+            password={form.password}
+            onSuggest={(suggested) => {
+              set("password", suggested);
+              setShowPassword(true);
+              setErrors((prev) => ({ ...prev, password: "" }));
+            }}
+          />
           {err("password")}
 
           <label htmlFor="role" className="mt-4 block text-sm font-semibold">
@@ -443,7 +525,10 @@ export default function UsersPage() {
                 id="u-rp-pw"
                 type={showResetPw ? "text" : "password"}
                 value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
+                onChange={(e) => {
+                  setNewPassword(e.target.value);
+                  setResetError("");
+                }}
                 className="input pr-12"
               />
               <button
@@ -455,6 +540,14 @@ export default function UsersPage() {
                 <Icon name={showResetPw ? "eyeOff" : "eye"} className="h-5 w-5" />
               </button>
             </div>
+            <PasswordStrength
+              password={newPassword}
+              onSuggest={(suggested) => {
+                setNewPassword(suggested);
+                setShowResetPw(true);
+                setResetError("");
+              }}
+            />
             {resetError && <div className="mt-3"><Alert tone="error" role="alert">{resetError}</Alert></div>}
             <div className="mt-5 flex justify-end gap-3">
               <button type="button" onClick={() => setResetTarget(null)} className="btn btn-ghost btn-sm">{t("Cancel")}</button>

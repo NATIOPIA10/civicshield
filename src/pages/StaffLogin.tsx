@@ -298,15 +298,10 @@ export default function StaffLogin({
 
           {!isLiveBackendEnabled() && (
             <p className="mt-4 rounded-lg bg-surface p-3 text-xs text-muted">
-              {t("Local prototype mode (mock browser storage — not production-ready).")}
-              {import.meta.env.DEV && (
-                <>
-                  {" "}
-                  {t("Development accounts:")} <span className="font-mono">admin / admin12345</span>, {t("or")}{" "}
-                  <span className="font-mono">provider_water / provider12345</span>{" "}
-                  {t("(also provider_electric, provider_telecom, provider_roads).")}
-                </>
-              )}
+              {t("Local prototype mode (mock browser storage — not production-ready).")}{" "}
+              {t("Development accounts:")} <span className="font-mono">admin / admin12345</span>, {t("or")}{" "}
+              <span className="font-mono">provider_water / provider12345</span>{" "}
+              {t("(also provider_electric, provider_telecom, provider_roads).")}
             </p>
           )}
         </div>
