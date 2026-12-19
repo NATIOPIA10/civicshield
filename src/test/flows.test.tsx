@@ -1,9 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { devSeedDemoReports, staffAction, submitReport } from "../api/client";
+import type { Report } from "../types";
 
 // jsdom has no SVG, which Leaflet needs to draw map dots, so the dashboard map is replaced here.
 vi.mock("../components/ReportMap", () => ({ default: () => <div>Map placeholder</div> }));
@@ -347,7 +348,37 @@ describe("public issues", () => {
   const admin = { role: "admin" as const, name: "Admin" };
   const provider = { role: "provider" as const, orgId: "water", name: "Water" };
 
-  // The app starts with one demo report, which is public. Start these tests from an empty list.
+  beforeEach(() => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) !== "/public/issues" || (init?.method ?? "GET") !== "GET") {
+        throw new Error(`Unexpected request in public issue mock: ${String(input)}`);
+      }
+      const reports = JSON.parse(localStorage.getItem("civicshield.mock.reports.v1") ?? "[]") as Report[];
+      const issues = reports
+        .filter((report) => report.status === "closed" && report.isPublic === true)
+        .map((report) => ({
+          id: report.id,
+          category: report.category,
+          description: report.hideDescription === false ? report.description : "",
+          area: report.hideArea === false ? report.area : "Dilla City",
+          submittedAt: report.createdAt,
+          statusLabel: "Resolved",
+          group: "solved",
+          resolvedAt: report.history.find((event) => event.status === "closed")?.at,
+          resolution: report.resolution?.summary,
+          photo: report.hidePhoto === false ? report.photoData : undefined,
+          evidencePhoto: report.hideEvidence === false ? report.resolution?.evidenceData : undefined,
+          lat: report.hideLocation === false ? report.lat : undefined,
+          lng: report.hideLocation === false ? report.lng : undefined,
+        }));
+      return new Response(JSON.stringify({
+        stats: { reported: issues.length, underReview: 0, beingFixed: 0, solved: issues.length },
+        issues,
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+  });
+
+  // Start without demo reports so publication assertions are isolated.
   const emptyList = () => localStorage.setItem("civicshield.mock.reports.v1", "[]");
 
   async function setUp() {
