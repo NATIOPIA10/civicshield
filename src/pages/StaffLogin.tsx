@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  clearRememberedUsername,
   getRememberedUsername,
   isLiveBackendEnabled,
   requestPasswordReset,
@@ -192,11 +193,17 @@ export default function StaffLogin({
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-muted">
+                <label htmlFor="remember-me" className="inline-flex cursor-pointer items-center gap-2 text-muted">
                   <input
+                    id="remember-me"
+                    name="rememberMe"
                     type="checkbox"
                     checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setRememberMe(next);
+                      if (!next) clearRememberedUsername();
+                    }}
                     className="h-4 w-4 rounded border-line text-civic focus:ring-civic"
                   />
                   <span>{t("Remember me")}</span>

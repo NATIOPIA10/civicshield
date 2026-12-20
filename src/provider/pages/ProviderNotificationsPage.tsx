@@ -28,6 +28,11 @@ const KIND_META: Record<
     icon: "clipboard",
     cls: "bg-info-soft text-info",
   },
+  admin_reassigned: {
+    label: "Reassigned",
+    icon: "arrow",
+    cls: "bg-signal-soft text-signal",
+  },
   admin_returned: {
     label: "Returned by Admin",
     icon: "alertTriangle",
@@ -136,6 +141,11 @@ export function ProviderNotificationsPage() {
                 "admin_assigned",
                 "Admin Assignments",
                 list.filter((n) => n.kind === "admin_assigned").length,
+              ],
+              [
+                "admin_reassigned",
+                "Reassigned",
+                list.filter((n) => n.kind === "admin_reassigned").length,
               ],
               [
                 "admin_returned",

@@ -58,6 +58,27 @@ describe("citizen report API submission", () => {
     });
   });
 
+  it("rounds high-precision map coordinates to 6 decimal places for Django", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({
+      reportId: "CS-2026-5832",
+      trackingCode: "WXYZ-6789",
+      submittedAt: "2026-12-17T04:30:00Z",
+    }), { status: 201, headers: { "Content-Type": "application/json" } }));
+    const { submitReportToBackend } = await import("../api/client");
+
+    await submitReportToBackend({
+      category: "water",
+      description: "A water pipe has been leaking beside the school.",
+      area: "Near Dilla City (6.43227, 38.28769)",
+      lat: 6.432271984729152,
+      lng: 38.28769123456789,
+    });
+
+    const form = (fetchMock.mock.calls[0][1] as RequestInit).body as FormData;
+    expect(form.get("lat")).toBe("6.432272");
+    expect(form.get("lng")).toBe("38.287691");
+  });
+
   it("preserves backend validation errors for the form to display", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({
       photo: ["Image must not exceed 5 MB."],

@@ -57,6 +57,22 @@ describe("Phase 1: Staff Authentication & Worker Management", () => {
     await signIn(user, "provider_water@civicshield.local", "provider12345");
     expect(await screen.findByText("Reports assigned to you")).toBeInTheDocument();
     expect(localStorage.getItem("civicshield.remember.username.v1")).toBe("provider_water@civicshield.local");
+    expect(localStorage.getItem("civicshield.mock.session.v1")).toBeTruthy();
+    expect(sessionStorage.getItem("civicshield.mock.session.v1")).toBeNull();
+
+    // Sign out preserves remembered username and keeps Remember me checked
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByLabelText("Username or email")).toHaveValue("provider_water@civicshield.local");
+    expect(screen.getByLabelText("Remember me")).toBeChecked();
+
+    // Unchecking Remember me clears saved username immediately and stores next session in sessionStorage only
+    await user.click(screen.getByLabelText("Remember me"));
+    expect(localStorage.getItem("civicshield.remember.username.v1")).toBeNull();
+    await user.type(screen.getByLabelText("Password"), "provider12345");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Reports assigned to you")).toBeInTheDocument();
+    expect(sessionStorage.getItem("civicshield.mock.session.v1")).toBeTruthy();
+    expect(localStorage.getItem("civicshield.mock.session.v1")).toBeNull();
   });
 
   it("lets a service provider create, search, edit, deactivate, reset password, and assign tasks to workers with org isolation", async () => {

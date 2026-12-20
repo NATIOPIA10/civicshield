@@ -110,6 +110,10 @@ function saveRememberedUsername(username: string, remember: boolean) {
   }
 }
 
+export function clearRememberedUsername() {
+  saveRememberedUsername("", false);
+}
+
 interface ApiErrorPayload {
   code?: string;
   message?: string;
@@ -127,11 +131,12 @@ async function refreshLiveAccessToken(): Promise<boolean> {
       body: JSON.stringify(refreshToken ? { refresh: refreshToken } : {}),
     });
     if (!res.ok) return false;
-    const data = (await res.json()) as { access?: string; refresh?: string; user?: StaffUser };
+    const data = (await res.json()) as { access?: string; refresh?: string; user?: StaffUser; rememberMe?: boolean };
     if (!data.access) return false;
     accessToken = data.access;
     if (data.refresh) refreshToken = data.refresh;
     if (data.user) {
+      const remembered = data.rememberMe ?? getSession()?.rememberMe ?? false;
       setSession({
         id: data.user.id,
         role: data.user.role,
@@ -146,6 +151,7 @@ async function refreshLiveAccessToken(): Promise<boolean> {
         availability: data.user.availability,
         shift: data.user.shift,
         kebele: data.user.kebele,
+        rememberMe: remembered,
       });
     }
     return true;
@@ -395,8 +401,13 @@ async function createReportOnBackend(
   form.set("category", input.category);
   form.set("description", input.description);
   form.set("area", input.area);
-  if (input.lat !== undefined) form.set("lat", String(input.lat));
-  if (input.lng !== undefined) form.set("lng", String(input.lng));
+  if (
+    typeof input.lat === "number" && Number.isFinite(input.lat)
+    && typeof input.lng === "number" && Number.isFinite(input.lng)
+  ) {
+    form.set("lat", String(Number(input.lat.toFixed(6))));
+    form.set("lng", String(Number(input.lng.toFixed(6))));
+  }
   if (input.photoFile) {
     form.set("photo", input.photoFile, input.photoFile.name);
   } else if (input.photoData) {
@@ -635,6 +646,7 @@ export async function restoreSession(): Promise<StaffSession | null> {
         availability: res.data.availability,
         shift: res.data.shift,
         kebele: res.data.kebele,
+        rememberMe: getSession()?.rememberMe ?? false,
       };
       setSession(s);
       return s;
@@ -655,26 +667,47 @@ function visible(s: StaffSession, r: Report) {
   return r.category === org.category;
 }
 
+function toFiniteCoord(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+function normalizeReportCoords(report: Report): Report {
+  const lat = toFiniteCoord(report.lat);
+  const lng = toFiniteCoord(report.lng);
+  if (lat === undefined || lng === undefined) {
+    const copy = { ...report };
+    delete copy.lat;
+    delete copy.lng;
+    return copy;
+  }
+  return { ...report, lat, lng };
+}
+
 export async function listStaffReports(s: StaffSession): Promise<Report[]> {
   if (API_BASE) {
     const res = await apiRequest<Report[]>("/staff/reports");
     if (!res.ok) return [];
-    return res.data;
+    return res.data.map(normalizeReportCoords);
   }
   await wait(150);
   if (s.role === "worker") return [];
-  return load().filter((r) => visible(s, r)).reverse();
+  return load().filter((r) => visible(s, r)).reverse().map(normalizeReportCoords);
 }
 
 export async function getStaffReport(s: StaffSession, id: string): Promise<Report | null> {
   if (API_BASE) {
     const res = await apiRequest<Report>(`/staff/reports/${encodeURIComponent(id)}`);
-    return res.ok ? res.data : null;
+    return res.ok ? normalizeReportCoords(res.data) : null;
   }
   await wait(120);
   if (s.role === "worker") return null;
   const r = load().find((x) => x.id === id);
-  return r && visible(s, r) ? r : null;
+  return r && visible(s, r) ? normalizeReportCoords(r) : null;
 }
 
 const RULES: Record<StaffAction["type"], { role: "admin" | "provider" | "both"; from: Status[]; to?: Status }> = {
@@ -687,7 +720,7 @@ const RULES: Record<StaffAction["type"], { role: "admin" | "provider" | "both"; 
   approve: { role: "admin", from: ["resolution_submitted"], to: "closed" },
   return: { role: "admin", from: ["resolution_submitted"], to: "returned" },
   set_visibility: { role: "admin", from: ["under_review", "assigned", "in_progress", "resolution_submitted", "returned", "closed"] },
-  change_category: { role: "admin", from: ["submitted", "under_review", "assigned", "in_progress", "returned"] },
+  change_category: { role: "admin", from: ["submitted", "under_review"] },
   reassign: { role: "admin", from: ["assigned", "in_progress", "returned"], to: "assigned" },
   note: { role: "both", from: ["submitted", "under_review", "incomplete", "duplicate", "assigned", "in_progress", "resolution_submitted", "returned", "closed"] },
 };
@@ -698,7 +731,7 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
       method: "PATCH",
       body: JSON.stringify(a),
     });
-    if (res.ok) return res.data;
+    if (res.ok) return normalizeReportCoords(res.data);
     return res.error.message || "The action could not be completed.";
   }
   await wait(150);
@@ -763,9 +796,80 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
       if (!target) return "Choose an organization.";
       if (target.id === r.orgId) return "The report is already assigned to this organization.";
       if (target.category !== r.category) return wrongCategory(target, r.category);
-      const from = all.find((o) => o.id === r.orgId)?.name ?? "no organization";
+      const why = (a.reason ?? "").trim();
+      if (why.length < 5) return "Give a short reason for the reassignment (at least 5 characters).";
+      const sentence = `${why}${/[.!?]$/.test(why) ? "" : "."}`;
+      const previousOrgId = r.orgId;
+      const from = all.find((o) => o.id === previousOrgId)?.name ?? "no organization";
       r.orgId = target.id;
-      r.notes.push({ by: s.name, text: `Reassigned from ${from} to ${target.name}.`, at: now });
+      r.notes.push({
+        by: s.name,
+        text: `Reassigned from ${from} to ${target.name}. Reason: ${sentence}`,
+        at: now,
+      });
+
+      const tasks = loadTasks();
+      const affectedTasks = tasks.filter(
+        (task) => task.reportRef === r.id && (!previousOrgId || task.orgId === previousOrgId) && !task.reassignedOut
+      );
+      if (affectedTasks.length > 0) {
+        const affectedIds = new Set(affectedTasks.map((task) => task.id));
+        saveTasks(
+          tasks.map((task) =>
+            affectedIds.has(task.id)
+              ? {
+                  ...task,
+                  reassignedOut: true,
+                  progressNote: `Reassigned from ${from} to ${target.name}. Reason: ${sentence}`,
+                  updatedAt: now,
+                }
+              : task
+          )
+        );
+      }
+
+      const newNotifs: (WorkerNotification & { recipientId: string })[] = [];
+      const stamp = Date.now();
+      if (previousOrgId) {
+        newNotifs.push({
+          id: `n-org-reassign-out-${r.id}-${stamp}`,
+          recipientId: `org:${previousOrgId}`,
+          title: `Report ${r.id} reassigned to ${target.name}`,
+          message: `City Administration moved this report from ${from} to ${target.name}. Reason: ${sentence}`,
+          kind: "admin_reassigned",
+          relatedTaskId: r.id,
+          isRead: false,
+          createdAt: now,
+        });
+      }
+      newNotifs.push({
+        id: `n-org-reassign-in-${r.id}-${stamp}`,
+        recipientId: `org:${target.id}`,
+        title: `Report ${r.id} reassigned to your organization`,
+        message: `Moved from ${from} to ${target.name}. Reason: ${sentence}`,
+        kind: "admin_assigned",
+        relatedTaskId: r.id,
+        isRead: false,
+        createdAt: now,
+      });
+
+      const notifiedWorkers = new Set<string>();
+      affectedTasks.forEach((task, index) => {
+        if (!task.assignedToId || notifiedWorkers.has(task.assignedToId)) return;
+        notifiedWorkers.add(task.assignedToId);
+        newNotifs.push({
+          id: `n-worker-reassign-${r.id}-${task.assignedToId}-${stamp}-${index}`,
+          recipientId: task.assignedToId,
+          title: `Report ${r.id} reassigned to another organization`,
+          message: `Your assigned report (${r.id}) was reassigned from ${from} to ${target.name} by City Administration. Reason: ${sentence} You no longer need to continue this task.`,
+          kind: "report_reassigned",
+          relatedTaskId: task.id,
+          isRead: false,
+          createdAt: now,
+        });
+      });
+
+      saveNotifications([...newNotifs, ...loadNotifications()]);
     }
     if (a.type === "submit_resolution") {
       if (a.summary.trim().length < 10) return "Describe the action taken (at least 10 characters).";
@@ -810,7 +914,7 @@ export async function listAllReportsForDashboard(s: StaffSession): Promise<Repor
   if (API_BASE) {
     const res = await apiRequest<Report[]>("/staff/reports");
     if (!res.ok) throw new Error(res.error.message || "Could not load reports.");
-    return res.data;
+    return res.data.map(normalizeReportCoords);
   }
   await wait(150);
   return s.role === "admin" ? load() : [];
@@ -1020,6 +1124,14 @@ function saveNotifications(list: (WorkerNotification & { recipientId: string })[
   } catch {
     /* ignore */
   }
+}
+
+export function listOrgNotifications(orgId: string): WorkerNotification[] {
+  if (!orgId) return [];
+  const recipient = `org:${orgId}`;
+  return loadNotifications()
+    .filter((n) => n.recipientId === recipient)
+    .map(({ recipientId: _r, ...rest }) => rest);
 }
 
 function loadWorkerReports(): (WorkerCompletionReport & { workerId: string })[] {
@@ -1317,6 +1429,7 @@ export async function staffLoginDetailed(
     mustChangePassword: u.mustChangePassword,
     rememberMe,
   };
+  setSession(session);
   recordMockAudit(session, "login_success", "user", u.id, { rememberMe });
   return { session };
 }

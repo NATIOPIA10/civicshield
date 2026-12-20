@@ -162,6 +162,7 @@ class StaffLoginView(APIView):
             )
 
         refresh = RefreshToken.for_user(user)
+        refresh["remember_me"] = remember_me
         user.last_login = timezone.now()
         user.save(update_fields=["last_login"])
 
@@ -210,6 +211,7 @@ class StaffRefreshView(APIView):
             )
         try:
             old_token = RefreshToken(token_str)
+            remember_me = bool(old_token.get("remember_me", False))
             user_id = old_token.get("user_id")
             user = User.objects.select_related("organization").filter(pk=user_id).first()
             if user is None or not user.is_active:
@@ -219,6 +221,7 @@ class StaffRefreshView(APIView):
                 )
             old_token.blacklist()
             new_refresh = RefreshToken.for_user(user)
+            new_refresh["remember_me"] = remember_me
         except TokenError:
             return Response(
                 {"code": "token_expired", "message": "Session has expired. Please sign in again."},
@@ -230,10 +233,11 @@ class StaffRefreshView(APIView):
                 "access": str(new_refresh.access_token),
                 "refresh": str(new_refresh),
                 "user": StaffUserSerializer(user).data,
+                "rememberMe": remember_me,
             },
             status=status.HTTP_200_OK,
         )
-        _set_refresh_cookie(response, str(new_refresh), bool(request.COOKIES.get(REFRESH_COOKIE_NAME)))
+        _set_refresh_cookie(response, str(new_refresh), remember_me)
         return response
 
 

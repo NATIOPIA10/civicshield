@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Icon } from "../../components/icons";
-import SpotMap from "../../components/SpotMap";
+import RichLocationPanel from "../../components/RichLocationPanel";
 import { Alert } from "../../components/ui";
-import { areaMapSearchLink, directionsLink, googleMapsDirectionsLink, mapLink } from "../../mapLinks";
 import { useWorkerData } from "../context/WorkerDataContext";
 import type { TaskChecklistItem, TaskStatus } from "../types/worker";
 
@@ -75,90 +73,40 @@ export function WorkerTaskDetailPage() {
       </header>
 
       <section className="card rounded-2xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-              {task.reportRef && task.reportRef !== "Direct Assignment"
-                ? `Assigned Citizen Report Map · ${task.reportRef}`
-                : "Field Location & Shift"}
-            </p>
-            <p className="mt-1 flex items-center gap-1.5 text-base font-bold text-ink">
-              <Icon name="pin" className="h-4 w-4 text-civic" />
-              {task.reportArea || task.area}
-            </p>
-            <p className="mt-0.5 text-xs text-muted">
-              {task.addressDetails}
-              {task.shift ? ` · Shift: ${task.shift}` : ""}
-            </p>
-            {task.reportDescription && (
-              <p className="mt-2 max-w-2xl rounded-xl border border-line bg-paper px-3 py-2 text-xs text-ink">
-                <span className="font-semibold text-muted">Citizen report: </span>
-                {task.reportDescription}
-              </p>
-            )}
-          </div>
-          {(task.reportLat ?? task.lat) !== undefined && (task.reportLng ?? task.lng) !== undefined ? (
-            <div className="flex flex-wrap gap-2">
-              <a
-                href={mapLink((task.reportLat ?? task.lat)!, (task.reportLng ?? task.lng)!)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-secondary btn-sm"
-              >
-                Open in OpenStreetMap
-              </a>
-              <a
-                href={directionsLink((task.reportLat ?? task.lat)!, (task.reportLng ?? task.lng)!)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-secondary btn-sm"
-              >
-                OSM directions
-              </a>
-              <a
-                href={googleMapsDirectionsLink((task.reportLat ?? task.lat)!, (task.reportLng ?? task.lng)!)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-primary btn-sm"
-              >
-                Go to map
-              </a>
-            </div>
-          ) : (
-            <a
-              href={areaMapSearchLink(task.reportArea || task.area)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-primary btn-sm"
-            >
-              Go to map
-            </a>
-          )}
-        </div>
-        {(task.reportLat ?? task.lat) !== undefined && (task.reportLng ?? task.lng) !== undefined ? (
-          <div className="mt-4">
-            <SpotMap
-              lat={(task.reportLat ?? task.lat)!}
-              lng={(task.reportLng ?? task.lng)!}
-              label={
-                task.reportRef && task.reportRef !== "Direct Assignment"
-                  ? `Citizen report map for ${task.reportRef}`
-                  : `Location map for ${task.title}`
-              }
-            />
-          </div>
-        ) : (
-          <p className="mt-3 rounded-xl border border-line bg-paper px-3 py-2 text-xs text-muted">
-            No exact GPS pin was marked by the citizen; use &ldquo;Go to map&rdquo; above to open {task.reportArea || task.area} on the map.
+        <RichLocationPanel
+          area={task.reportArea || task.area}
+          lat={task.reportLat ?? task.lat}
+          lng={task.reportLng ?? task.lng}
+          heading={
+            task.reportRef && task.reportRef !== "Direct Assignment"
+              ? `Assigned Citizen Report Location · ${task.reportRef}`
+              : "Field Location & Shift"
+          }
+          mapLabel={
+            task.reportRef && task.reportRef !== "Direct Assignment"
+              ? `Citizen report map for ${task.reportRef}`
+              : `Location map for ${task.title}`
+          }
+          title={task.reportRef && task.reportRef !== "Direct Assignment" ? task.reportRef : task.id}
+          subtitle={task.title}
+          addressNote={task.addressDetails || undefined}
+          shift={task.shift || undefined}
+        />
+
+        {task.reportDescription && (
+          <p className="mt-4 max-w-3xl rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink">
+            <span className="font-semibold text-muted">Citizen report description: </span>
+            {task.reportDescription}
           </p>
         )}
+
         {task.reportPhoto && (
           <div className="mt-4">
             <p className="mb-1.5 text-xs font-semibold text-muted">Citizen-submitted problem photo</p>
             <img
               src={task.reportPhoto}
               alt={`Citizen photo for ${task.reportRef}`}
-              className="max-h-56 rounded-xl border border-line object-cover"
+              className="max-h-64 rounded-xl border border-line object-cover"
             />
           </div>
         )}

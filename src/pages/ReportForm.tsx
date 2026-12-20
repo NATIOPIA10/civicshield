@@ -14,6 +14,7 @@ import { CATEGORIES, CategoryId } from "../types";
 import { usePageTitle } from "../usePageTitle";
 import { useTranslation } from "react-i18next";
 import { formatSize } from "../imageUtils";
+import { formatAddressShort, reverseGeocode } from "../locationDetails";
 
 const MIN_DESCRIPTION = 20;
 const MAX_DESCRIPTION = 2000;
@@ -146,6 +147,7 @@ export default function ReportForm() {
   const [area, setArea] = useState("");
   const areaInputRef = useRef<HTMLInputElement>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [resolvedPinAddress, setResolvedPinAddress] = useState("");
   const [photo, setPhoto] = useState<PhotoValue | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [step, setStep] = useState(1);
@@ -265,8 +267,10 @@ export default function ReportForm() {
     setVoiceMessage(t("Transcription added. Review and edit it in the description field."));
   };
 
-  const formatPinnedArea = (point: { lat: number; lng: number }) =>
-    `Near Dilla City (${point.lat.toFixed(5)}, ${point.lng.toFixed(5)})`;
+  const formatPinnedArea = (point: { lat: number; lng: number }, addressLabel = resolvedPinAddress) => {
+    const coordText = `(${point.lat.toFixed(5)}, ${point.lng.toFixed(5)})`;
+    return addressLabel ? `${addressLabel} ${coordText}`.slice(0, MAX_AREA) : `Near Dilla City ${coordText}`;
+  };
 
   const clearError = (key: string) => {
     setErrors((previous) => {
@@ -279,8 +283,13 @@ export default function ReportForm() {
 
   const handleCoordsChange = (nextCoords: { lat: number; lng: number } | null) => {
     setCoords(nextCoords);
+    setResolvedPinAddress("");
     if (nextCoords) {
       clearError("area");
+      void reverseGeocode(nextCoords.lat, nextCoords.lng).then((resolved) => {
+        const short = formatAddressShort(resolved);
+        if (short) setResolvedPinAddress(short);
+      });
     }
   };
 
@@ -292,7 +301,10 @@ export default function ReportForm() {
     setGeoMsg(t("Finding your location..."));
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        handleCoordsChange({ lat: position.coords.latitude, lng: position.coords.longitude });
+        handleCoordsChange({
+          lat: Number(position.coords.latitude.toFixed(6)),
+          lng: Number(position.coords.longitude.toFixed(6)),
+        });
         setGeoMsg(t("Location added."));
       },
       () => setGeoMsg(t("Location permission was not granted. You can still describe the place or select a map pin.")),
@@ -369,6 +381,8 @@ export default function ReportForm() {
         for (const [field, message] of Object.entries(serverErrors)) {
           if (field === "description" || field === "area" || field === "category" || field === "photo") {
             mappedErrors[field] = message;
+          } else if (field === "lat" || field === "lng" || field === "non_field_errors") {
+            mappedErrors.area = mappedErrors.area ? `${mappedErrors.area} ${message}` : message;
           }
         }
         setErrors(mappedErrors);
@@ -654,7 +668,11 @@ export default function ReportForm() {
                 />
                 {coords && !area.trim() && (
                   <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-                    <span>{t("Map pin selected. You can continue now or add a landmark name.")}</span>
+                    <span>
+                      {resolvedPinAddress
+                        ? t("Detected address: {{address}}.", { address: resolvedPinAddress })
+                        : t("Map pin selected. You can continue now or add a landmark name.")}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {

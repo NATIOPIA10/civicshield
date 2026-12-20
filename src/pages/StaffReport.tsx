@@ -9,8 +9,7 @@ import {
   staffAction,
   createProviderTask,
 } from "../api/client";
-import SpotMap from "../components/SpotMap";
-import { directionsLink, mapLink } from "../mapLinks";
+import RichLocationPanel from "../components/RichLocationPanel";
 import {
   computeIssueProgress,
   getWorkerActiveIssueMap,
@@ -76,6 +75,7 @@ export default function StaffReport() {
   const [category, setCategory] = useState<CategoryId>("electricity");
   const [categoryReason, setCategoryReason] = useState("");
   const [reorg, setReorg] = useState("");
+  const [reassignReason, setReassignReason] = useState("");
 
   // Provider worker dispatch & completion report integration
   const [orgWorkers, setOrgWorkers] = useState<WorkerWithStats[]>([]);
@@ -145,6 +145,7 @@ export default function StaffReport() {
     setReason("");
     setNote("");
     setCategoryReason("");
+    setReassignReason("");
     setR({ ...res });
   }, [session, id, t]);
 
@@ -214,8 +215,9 @@ export default function StaffReport() {
   const org = t(orgName(r.orgId) ?? "the service provider");
   const step = nextStep(t, r.status, admin, org);
   const categoryLabel = (id: CategoryId) => t(CATEGORIES.find((c) => c.id === id)?.label ?? id);
-  const canEditRouting = admin && ["submitted", "under_review", "assigned", "in_progress", "returned"].includes(r.status);
+  const canEditCategory = admin && ["submitted", "under_review"].includes(r.status);
   const canReassign = admin && ["assigned", "in_progress", "returned"].includes(r.status);
+  const canEditRouting = canEditCategory || canReassign;
   const reportedAs = r.originalCategory && r.originalCategory !== r.category ? r.originalCategory : null;
   const currentOrg = orgs.find((o) => o.id === r.orgId);
   const mismatch = currentOrg && currentOrg.category !== r.category
@@ -235,35 +237,58 @@ export default function StaffReport() {
           {categoryLabel(r.category)} - {r.area}
           {reportedAs && <span className="ml-3 font-medium text-signal">{t("Reporter chose {{category}}", { category: categoryLabel(reportedAs) })}</span>}
         </p>
-        <p className="mt-4 max-w-prose">{r.description}</p>
+        <dl className="mt-5 grid gap-3 rounded-xl border border-line bg-paper/60 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("Report ID")}</dt>
+            <dd className="mt-0.5 font-mono font-semibold">{r.id}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("Category")}</dt>
+            <dd className="mt-0.5 font-semibold">{categoryLabel(r.category)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("Status")}</dt>
+            <dd className="mt-0.5 font-semibold">{t(STATUS_LABEL[r.status])}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("Submitted")}</dt>
+            <dd className="mt-0.5">{new Date(r.createdAt).toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("Area")}</dt>
+            <dd className="mt-0.5">{r.area}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{t("Assigned to")}</dt>
+            <dd className="mt-0.5">{orgName(r.orgId) ? t(orgName(r.orgId)!) : t("Not assigned")}</dd>
+          </div>
+        </dl>
+
+        <section className="mt-6">
+          <h2 className="font-semibold">{t("Description")}</h2>
+          <p className="mt-1.5 max-w-prose whitespace-pre-wrap">{r.description}</p>
+        </section>
+
         {r.photoData ? (
           <figure className="mt-4">
-            <img src={r.photoData} alt={t("Photo from the citizen")} className="max-h-72 rounded-lg border border-line object-contain" />
-            <figcaption className="mt-1 text-sm text-muted">{t("Citizen photo")}{r.photoName ? `: ${r.photoName}` : ""}{r.hidePhoto ? ` - ${t("hidden from the public page")}` : ""}</figcaption>
+            <img src={r.photoData} alt={t("Photo from the citizen")} className="max-h-80 rounded-xl border border-line object-contain" />
+            <figcaption className="mt-1.5 text-sm text-muted">{t("Citizen photo")}{r.photoName ? `: ${r.photoName}` : ""}{r.hidePhoto ? ` - ${t("hidden from the public page")}` : ""}</figcaption>
           </figure>
         ) : (
           r.photoName && <p className="mt-2 text-sm text-muted">{t("Citizen photo: {{name}}", { name: r.photoName })}</p>
         )}
-        <section className="mt-6" aria-labelledby="loc-heading">
-          <h2 id="loc-heading" className="font-semibold">{t("Location")}</h2>
-          <p className="text-sm text-muted">{r.area}</p>
-          {r.lat !== undefined && r.lng !== undefined ? (
-            <div className="mt-2">
-              <SpotMap lat={r.lat} lng={r.lng} label={t("Map showing where {{id}} was reported", { id: r.id })} />
-              <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
-                <a href={mapLink(r.lat, r.lng)} target="_blank" rel="noopener noreferrer" className="link">
-                  {t("Open in OpenStreetMap")}<span className="sr-only"> ({t("opens in a new tab")})</span>
-                </a>
-                <a href={directionsLink(r.lat, r.lng)} target="_blank" rel="noopener noreferrer" className="link">
-                  {t("Get directions")}<span className="sr-only"> ({t("opens in a new tab")})</span>
-                </a>
-                <span className="font-mono text-muted">{r.lat.toFixed(5)}, {r.lng.toFixed(5)}</span>
-                {r.hideLocation && <span className="text-muted">{t("Hidden from the public page")}</span>}
-              </div>
-            </div>
-          ) : (
-            <p className="mt-1 text-sm text-muted">{t("The citizen did not mark an exact spot. Use the area description above.")}</p>
-          )}
+
+        <section className="card mt-6 rounded-2xl p-5 sm:p-6" aria-labelledby="loc-heading">
+          <RichLocationPanel
+            area={r.area}
+            lat={r.lat}
+            lng={r.lng}
+            heading={t("Location")}
+            mapLabel={t("Map showing where {{id}} was reported", { id: r.id })}
+            title={r.id}
+            subtitle={`${categoryLabel(r.category)} · ${t(STATUS_LABEL[r.status])}`}
+            visibilityNote={r.hideLocation ? t("Hidden from the public page") : undefined}
+          />
         </section>
         <p className="mt-4 text-sm">{t("Assigned to: {{organization}}", { organization: orgName(r.orgId) ? t(orgName(r.orgId)!) : t("Not assigned") })}</p>
 
@@ -626,43 +651,49 @@ export default function StaffReport() {
 
           {canEditRouting && (
             <fieldset className="border-t border-line pt-4">
-              <legend className="text-sm font-medium">{t("Category and organization")}</legend>
+              <legend className="text-sm font-medium">
+                {canEditCategory ? t("Category and organization") : t("Organization reassignment")}
+              </legend>
               <p className="mt-1 text-xs text-muted">
-                {canReassign
-                  ? t("Fix the category if the citizen chose the wrong one, or move the report to a different organization. Each change is recorded in the internal notes.")
-                  : t("Fix the category if the citizen chose the wrong one. Each change is recorded in the internal notes.")}
+                {canEditCategory
+                  ? t("Fix the category if the citizen chose the wrong one before assigning. Each change is recorded in the internal notes.")
+                  : t("Category is locked after a report is assigned to an organization.")}
               </p>
-              {reportedAs && (
-                <div className="mt-3 rounded-lg bg-paper p-3 text-sm">
-                  <p>{t("The reporter chose {{category}}.", { category: categoryLabel(reportedAs) })}</p>
-                  <button
-                    type="button"
-                    className="link mt-1 text-sm"
-                    onClick={() => run({ type: "change_category", category: reportedAs, reason: "Restored the category chosen by the reporter." })}
-                  >
-                    {t("Restore the reporter's choice")}
-                  </button>
-                </div>
-              )}
-              <label htmlFor="route-cat" className="mt-3 block text-sm font-medium">{t("Category")}</label>
-              <select id="route-cat" value={category} onChange={(e) => setCategory(e.target.value as CategoryId)} className={box}>
-                {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{t(c.label)}</option>)}
-              </select>
-              {category !== r.category && (
+              {canEditCategory && (
                 <>
-                  <label htmlFor="route-reason" className="mt-3 block text-sm font-medium">{t("Why is the category changing?")}</label>
-                  <input id="route-reason" value={categoryReason} onChange={(e) => setCategoryReason(e.target.value)} placeholder={t("For example: pipe burst, not an electrical fault")} className={box} />
-                  <p className="mt-1 text-xs text-muted">{t("The reason is saved in the internal notes. The citizen is told only that the category was updated.")}</p>
-                  {willUnassign && (
-                    <p className="mt-2 rounded-lg bg-signal-soft p-3 text-xs font-medium text-signal">
-                      {t("This report is assigned to {{organization}}, which does not handle {{category}}. Saving takes it back to review so you can assign an organization that does.", {
-                        organization: t(currentOrg?.name ?? ""), category: categoryLabel(category),
-                      })}
-                    </p>
+                  {reportedAs && (
+                    <div className="mt-3 rounded-lg bg-paper p-3 text-sm">
+                      <p>{t("The reporter chose {{category}}.", { category: categoryLabel(reportedAs) })}</p>
+                      <button
+                        type="button"
+                        className="link mt-1 text-sm"
+                        onClick={() => run({ type: "change_category", category: reportedAs, reason: "Restored the category chosen by the reporter." })}
+                      >
+                        {t("Restore the reporter's choice")}
+                      </button>
+                    </div>
                   )}
+                  <label htmlFor="route-cat" className="mt-3 block text-sm font-medium">{t("Category")}</label>
+                  <select id="route-cat" value={category} onChange={(e) => setCategory(e.target.value as CategoryId)} className={box}>
+                    {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{t(c.label)}</option>)}
+                  </select>
+                  {category !== r.category && (
+                    <>
+                      <label htmlFor="route-reason" className="mt-3 block text-sm font-medium">{t("Why is the category changing?")}</label>
+                      <input id="route-reason" value={categoryReason} onChange={(e) => setCategoryReason(e.target.value)} placeholder={t("For example: pipe burst, not an electrical fault")} className={box} />
+                      <p className="mt-1 text-xs text-muted">{t("The reason is saved in the internal notes. The citizen is told only that the category was updated.")}</p>
+                      {willUnassign && (
+                        <p className="mt-2 rounded-lg bg-signal-soft p-3 text-xs font-medium text-signal">
+                          {t("This report is assigned to {{organization}}, which does not handle {{category}}. Saving takes it back to review so you can assign an organization that does.", {
+                            organization: t(currentOrg?.name ?? ""), category: categoryLabel(category),
+                          })}
+                        </p>
+                      )}
+                    </>
+                  )}
+                  <button className={`${btn} mt-2`} disabled={category === r.category} onClick={() => run({ type: "change_category", category, reason: categoryReason })}>{t("Save category")}</button>
                 </>
               )}
-              <button className={`${btn} mt-2`} disabled={category === r.category} onClick={() => run({ type: "change_category", category, reason: categoryReason })}>{t("Save category")}</button>
               {mismatch && <p className="mt-2 text-xs font-medium text-signal">{mismatch}</p>}
               {canReassign && (
                 <>
@@ -673,10 +704,32 @@ export default function StaffReport() {
                   </select>
                   <p className="mt-1 text-xs text-muted">
                     {otherOrgs.length === 0
-                      ? t("No other organization handles {{category}}. Add one under Organizations, or change the category.", { category: categoryLabel(r.category) })
+                      ? t("No other organization handles {{category}}. Add one under Organizations.", { category: categoryLabel(r.category) })
                       : t("Only organizations that handle {{category}} are listed. The report goes back to Assigned, and the new organization must start the work.", { category: categoryLabel(r.category) })}
                   </p>
-                  <button className={`${btn} mt-2`} disabled={!reorg} onClick={() => run({ type: "reassign", orgId: reorg })}>{t("Reassign report")}</button>
+                  {otherOrgs.length > 0 && (
+                    <>
+                      <label htmlFor="reassign-reason" className="mt-3 block text-sm font-medium">{t("Why is this report being reassigned?")}</label>
+                      <textarea
+                        id="reassign-reason"
+                        rows={3}
+                        value={reassignReason}
+                        onChange={(e) => setReassignReason(e.target.value)}
+                        placeholder={t("Explain why this report is being moved to another organization")}
+                        className={box}
+                      />
+                      <p className="mt-1 text-xs text-muted">
+                        {t("This message is sent to the previous organization and its assigned worker.")}
+                      </p>
+                    </>
+                  )}
+                  <button
+                    className={`${btn} mt-2`}
+                    disabled={!reorg || reassignReason.trim().length < 5}
+                    onClick={() => run({ type: "reassign", orgId: reorg, reason: reassignReason.trim() })}
+                  >
+                    {t("Reassign report")}
+                  </button>
                 </>
               )}
             </fieldset>

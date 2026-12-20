@@ -7,7 +7,12 @@ export interface LatLng { lat: number; lng: number }
 const DILLA: [number, number] = [6.4089, 38.31];
 
 function ClickHandler({ onPick }: { onPick: (p: LatLng) => void }) {
-  useMapEvents({ click: (e) => onPick({ lat: e.latlng.lat, lng: e.latlng.lng }) });
+  useMapEvents({
+    click: (e) => onPick({
+      lat: Number(e.latlng.lat.toFixed(6)),
+      lng: Number(e.latlng.lng.toFixed(6)),
+    }),
+  });
   return null;
 }
 

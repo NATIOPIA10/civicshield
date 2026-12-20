@@ -155,6 +155,7 @@ class StaffReportSerializer(serializers.ModelSerializer):
         decimal_places=6,
         allow_null=True,
         read_only=True,
+        coerce_to_string=False,
     )
     lng = serializers.DecimalField(
         source="longitude",
@@ -162,6 +163,7 @@ class StaffReportSerializer(serializers.ModelSerializer):
         decimal_places=6,
         allow_null=True,
         read_only=True,
+        coerce_to_string=False,
     )
     photoName = serializers.SerializerMethodField()
     photoData = serializers.SerializerMethodField()

@@ -214,6 +214,7 @@ export interface WorkerTask {
   progressNote?: string;
   checklist?: string[];
   isOverdue: boolean;
+  reassignedOut?: boolean;
   createdAt: string;
   updatedAt?: string;
 }
@@ -349,7 +350,7 @@ export type StaffAction =
   | { type: "return"; reason: string }
   | { type: "note"; text: string }
   | { type: "change_category"; category: CategoryId; reason: string }
-  | { type: "reassign"; orgId: string }
+  | { type: "reassign"; orgId: string; reason: string }
   | {
       type: "set_visibility";
       hidePhoto: boolean;

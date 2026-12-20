@@ -390,6 +390,16 @@ class StaffReportDetailView(APIView):
                 return self._field_error("orgId", "Choose a valid organization.")
             if organization.category != report.category:
                 return self._field_error("orgId", "Choose an organization that handles this report category.")
+            if action == "reassign":
+                if len(reason) < 5:
+                    return self._field_error("reason", "Give a reason of at least 5 characters for reassigning this report.")
+                previous_org_name = report.organization.name if report.organization else "no organization"
+                sentence = reason if reason.endswith((".", "!", "?")) else f"{reason}."
+                ReportNote.objects.create(
+                    report=report,
+                    author=request.user,
+                    text=f"Reassigned from {previous_org_name} to {organization.name}. Reason: {sentence}",
+                )
             report.organization = organization
             next_status = Report.Status.ASSIGNED
 
@@ -477,9 +487,6 @@ class StaffReportDetailView(APIView):
             if report.status not in (
                 Report.Status.SUBMITTED,
                 Report.Status.UNDER_REVIEW,
-                Report.Status.ASSIGNED,
-                Report.Status.IN_PROGRESS,
-                Report.Status.RETURNED,
             ):
                 return self._invalid_transition()
             new_category = data.get("category")

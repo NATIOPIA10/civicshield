@@ -1,4 +1,4 @@
-import { listProviderTasks, listProviderWorkers, listStaffReports, staffAction } from "../../api/client";
+import { listOrgNotifications, listProviderTasks, listProviderWorkers, listStaffReports, staffAction } from "../../api/client";
 import type { Report, StaffSession, WorkerTask, WorkerWithStats } from "../../types";
 import type {
   WorkerCompletionReport,
@@ -16,6 +16,7 @@ export interface ProviderWorkerReport extends WorkerCompletionReport {
 export type ProviderNotificationKind =
   | "worker_report"
   | "admin_assigned"
+  | "admin_reassigned"
   | "admin_returned"
   | "task_overdue";
 
@@ -295,6 +296,7 @@ export function getWorkerActiveIssueMap(
   const reportById = new Map(reports.map((r) => [r.id, r]));
   const map = new Map<string, WorkerTask>();
   for (const t of tasks) {
+    if (t.reassignedOut) continue;
     const ref = t.reportRef?.trim();
     if (!ref || ref === "Direct Assignment") continue;
     const cr = reportById.get(ref);
@@ -585,6 +587,7 @@ export async function listProviderNotifications(
   }
 
   for (const t of tasks as WorkerTask[]) {
+    if (t.reassignedOut) continue;
     if (t.isOverdue && t.status !== "completed") {
       const id = `pn-task-overdue-${t.id}`;
       items.push({
@@ -598,6 +601,20 @@ export async function listProviderNotifications(
         linkLabel: "View task assignments",
       });
     }
+  }
+
+  for (const n of listOrgNotifications(session.orgId)) {
+    const isOut = n.kind === "admin_reassigned";
+    items.push({
+      id: n.id,
+      title: n.title,
+      message: n.message,
+      kind: isOut ? "admin_reassigned" : "admin_assigned",
+      isRead: n.isRead || readSet.has(n.id),
+      createdAt: n.createdAt,
+      linkTo: isOut || !n.relatedTaskId ? "/staff/provider/tasks" : `/staff/report/${n.relatedTaskId}`,
+      linkLabel: isOut || !n.relatedTaskId ? "View task assignments" : "Open report",
+    });
   }
 
   return items

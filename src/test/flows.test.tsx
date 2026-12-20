@@ -711,54 +711,88 @@ describe("category and reassignment", () => {
     expect(within(card).queryByText("Electricity")).not.toBeInTheDocument();
   });
 
-  it("moves a report to another organization that handles the same category and sends it back to Assigned", async () => {
+  it("moves a report to another organization with a reason, notifies the old org and worker, and frees the worker", async () => {
     const user = userEvent.setup();
-    const { createOrganization } = await import("../api/client");
+    const {
+      createOrganization,
+      createProviderTask,
+      createProviderWorker,
+      getWorkerDashboard,
+      listOrgNotifications,
+      listStaffReports,
+      listProviderTasks,
+    } = await import("../api/client");
     const second = await createOrganization("Electric Co-op (sample)", "electricity");
     if (typeof second === "string") throw new Error(second);
     const coop = { role: "provider" as const, orgId: second.id, name: "Co-op" };
     const { reportId } = await inProgress();
+
+    // Assign a field worker under the original organization
+    const createdWorker = await createProviderWorker(electric, {
+      name: "Dawit Bekele",
+      username: "dawit_elec",
+      email: "dawit.elec@example.com",
+      phone: "+251911223344",
+      position: "Field Technician",
+      password: "Password@123",
+    });
+    if (typeof createdWorker !== "object" || !("id" in createdWorker)) {
+      throw new Error("Expected worker to be created");
+    }
+    await createProviderTask(electric, {
+      title: `Resolve ${reportId}`,
+      description: "Inspect and fix outage.",
+      reportRef: reportId,
+      area: "School road",
+      assignedToId: createdWorker.id,
+      priority: "high",
+    });
 
     open("/staff");
     await signIn(user, "admin", "admin12345");
     await user.click(await screen.findByRole("link", { name: reportId }));
     expect(await screen.findByRole("heading", { name: "In progress" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reassign report" })).toBeDisabled(); // choose an organization first
+    // Category must be locked after assignment
+    expect(screen.queryByLabelText("Category")).not.toBeInTheDocument();
+    expect(screen.getByText("Category is locked after a report is assigned to an organization.")).toBeInTheDocument();
 
     // only organizations that handle Electricity are offered: not the water utility, and not the current organization
     const choices = within(screen.getByLabelText("Move to another organization")).getAllByRole("option").map((o) => o.textContent);
     expect(choices).toEqual(["Choose...", "Electric Co-op (sample)"]);
 
     await user.selectOptions(screen.getByLabelText("Move to another organization"), second.id);
+    expect(screen.getByRole("button", { name: "Reassign report" })).toBeDisabled(); // reason is required
+    await user.type(screen.getByLabelText("Why is this report being reassigned?"), "Co-op crew is closer to the fault site");
     await user.click(screen.getByRole("button", { name: "Reassign report" }));
     expect(await screen.findByRole("heading", { name: "Assigned" })).toBeInTheDocument();
-    expect(screen.getByText("Reassigned from Electric utility (sample) to Electric Co-op (sample).")).toBeInTheDocument();
+    expect(screen.getByText("Reassigned from Electric utility (sample) to Electric Co-op (sample). Reason: Co-op crew is closer to the fault site.")).toBeInTheDocument();
     expect(screen.getByText("Waiting for Electric Co-op (sample) to start work.")).toBeInTheDocument();
 
-    const { listStaffReports } = await import("../api/client");
     expect((await listStaffReports(coop)).map((r) => r.id)).toContain(reportId);
     expect((await listStaffReports(electric)).map((r) => r.id)).not.toContain(reportId);
+
+    // Previous organization received reassignment notification with reason
+    const oldOrgNotifs = listOrgNotifications(electric.orgId);
+    expect(oldOrgNotifs.some((n) => n.kind === "admin_reassigned" && n.message.includes("Co-op crew is closer to the fault site"))).toBe(true);
+
+    // New organization received reassignment notification with reason
+    const newOrgNotifs = listOrgNotifications(coop.orgId);
+    expect(newOrgNotifs.some((n) => n.kind === "admin_assigned" && n.message.includes("Co-op crew is closer to the fault site"))).toBe(true);
+
+    // Assigned worker received reassignment notification with reason
+    const workerDash = await getWorkerDashboard({ role: "worker", id: createdWorker.id, orgId: electric.orgId, name: "Dawit Bekele" });
+    expect(workerDash?.notifications.some((n) => n.kind === "report_reassigned" && n.message.includes("Co-op crew is closer to the fault site"))).toBe(true);
+
+    // Worker's task is no longer in the previous organization's active task list, freeing the worker from the 1-to-1 lock
+    const oldTasks = await listProviderTasks(electric);
+    expect(oldTasks.find((t) => t.reportRef === reportId)).toBeUndefined();
   });
 
-  it("takes an assigned report back to review when the new category does not fit its organization", async () => {
-    const user = userEvent.setup();
+  it("blocks category changes once a report has been assigned", async () => {
     const { reportId } = await inProgress();
-    open("/staff");
-    await signIn(user, "admin", "admin12345");
-    await user.click(await screen.findByRole("link", { name: reportId }));
-    await user.selectOptions(await screen.findByLabelText("Category"), "water");
-    expect(screen.getByText(/This report is assigned to Electric utility \(sample\), which does not handle Water supply\. Saving takes it back to review/)).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Why is the category changing?"), "Pipe burst, not electrical");
-    await user.click(screen.getByRole("button", { name: "Save category" }));
-
-    expect(await screen.findByRole("heading", { name: "Under review" })).toBeInTheDocument();
-    expect(screen.getByText("Taken back to review: Electric utility (sample) does not handle Water supply. Assign an organization that handles it.")).toBeInTheDocument();
-    expect(screen.getByText("Assigned to: Not assigned")).toBeInTheDocument();
-    // the old provider no longer has it, and the administrator can only pick a water organization
-    const { listStaffReports } = await import("../api/client");
-    expect((await listStaffReports(electric)).map((r) => r.id)).not.toContain(reportId);
-    const choices = within(screen.getByLabelText("Assign to organization")).getAllByRole("option").map((o) => o.textContent);
-    expect(choices).toEqual(["Choose...", "Water utility (sample)"]);
+    expect(await staffAction(admin, reportId, { type: "change_category", category: "water", reason: "Pipe burst, not electrical" }))
+      .toMatch(/not available at the report's current step/);
   });
 
   it("only offers organizations that handle the report's category when assigning", async () => {
@@ -793,7 +827,7 @@ describe("category and reassignment", () => {
       "Water utility (sample) handles Water supply, not Electricity. Choose an organization that handles this category."
     );
     expect(await staffAction(admin, reportId, { type: "assign", orgId: "electric" })).toMatchObject({ status: "assigned" });
-    expect(await staffAction(admin, reportId, { type: "reassign", orgId: "water" })).toBe(
+    expect(await staffAction(admin, reportId, { type: "reassign", orgId: "water", reason: "Moving to water utility" })).toBe(
       "Water utility (sample) handles Water supply, not Electricity. Choose an organization that handles this category."
     );
 
@@ -806,7 +840,7 @@ describe("category and reassignment", () => {
     const user = userEvent.setup();
     const { reportId } = await inProgress();
     expect(await staffAction(electric, reportId, { type: "change_category", category: "water", reason: "Pipe burst, not electrical" })).toBe("Your role cannot do this.");
-    expect(await staffAction(electric, reportId, { type: "reassign", orgId: "water" })).toBe("Your role cannot do this.");
+    expect(await staffAction(electric, reportId, { type: "reassign", orgId: "water", reason: "Moving to water utility" })).toBe("Your role cannot do this.");
 
     open("/staff");
     await signIn(user, "provider_electric", "provider12345");
@@ -817,15 +851,20 @@ describe("category and reassignment", () => {
   });
 
   it("refuses invalid changes", async () => {
+    const { createOrganization } = await import("../api/client");
     const { reportId } = await inProgress();
-    expect(await staffAction(admin, reportId, { type: "change_category", category: "electricity", reason: "Pipe burst, not electrical" })).toBe("The report already has this category.");
-    expect(await staffAction(admin, reportId, { type: "change_category", category: "water", reason: "no" })).toBe("Give a short reason for the change (at least 5 characters).");
-    expect(await staffAction(admin, reportId, { type: "change_category", category: "water", reason: "     " })).toBe("Give a short reason for the change (at least 5 characters).");
-    expect(await staffAction(admin, reportId, { type: "reassign", orgId: "electric" })).toBe("The report is already assigned to this organization.");
-    expect(await staffAction(admin, reportId, { type: "reassign", orgId: "nope" })).toBe("Choose an organization.");
+    expect(await staffAction(admin, reportId, { type: "change_category", category: "electricity", reason: "Pipe burst, not electrical" })).toMatch(/not available at the report's current step/);
+    expect(await staffAction(admin, reportId, { type: "reassign", orgId: "electric", reason: "Same org test" })).toBe("The report is already assigned to this organization.");
+    expect(await staffAction(admin, reportId, { type: "reassign", orgId: "nope", reason: "Unknown org test" })).toBe("Choose an organization.");
+    const second = await createOrganization("Electric Co-op (sample)", "electricity");
+    if (typeof second === "string") throw new Error(second);
+    expect(await staffAction(admin, reportId, { type: "reassign", orgId: second.id, reason: "no" })).toBe("Give a short reason for the reassignment (at least 5 characters).");
 
     const fresh = await newReport();
-    expect(await staffAction(admin, fresh.reportId, { type: "reassign", orgId: "water" })).toMatch(/not available at the report's current step/);
+    expect(await staffAction(admin, fresh.reportId, { type: "change_category", category: "electricity", reason: "Pipe burst, not electrical" })).toBe("The report already has this category.");
+    expect(await staffAction(admin, fresh.reportId, { type: "change_category", category: "water", reason: "no" })).toBe("Give a short reason for the change (at least 5 characters).");
+    expect(await staffAction(admin, fresh.reportId, { type: "change_category", category: "water", reason: "     " })).toBe("Give a short reason for the change (at least 5 characters).");
+    expect(await staffAction(admin, fresh.reportId, { type: "reassign", orgId: "water", reason: "Moving before review" })).toMatch(/not available at the report's current step/);
 
     await staffAction(electric, reportId, { type: "submit_resolution", summary: "Replaced the broken light." });
     await staffAction(admin, reportId, { type: "approve" });
