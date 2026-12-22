@@ -35,6 +35,7 @@ const PATHS = {
   briefcase: ["M4 7h16v12H4z", "M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2", "M4 12h16"],
   key: ["M7 14a4 4 0 1 1 3.7-5.5H21v3h-2v2h-2v-2h-6.3A4 4 0 0 1 7 14z"],
   alertTriangle: ["M12 3 2 20h20L12 3z", "M12 9v5", "M12 17h.01"],
+  calendar: ["M8 3v3", "M16 3v3", "M4 8h16", "M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1z", "M8 12h2", "M14 12h2", "M8 16h2"],
   plus: ["M12 5v14", "M5 12h14"],
 } as const;
 

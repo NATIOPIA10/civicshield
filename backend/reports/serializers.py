@@ -236,6 +236,50 @@ class StaffReportSerializer(serializers.ModelSerializer):
         }
 
 
+class StaffReportManagementSerializer(serializers.ModelSerializer):
+    orgId = serializers.SerializerMethodField()
+    organizationName = serializers.CharField(
+        source="organization.name",
+        allow_null=True,
+        read_only=True,
+    )
+    lat = serializers.DecimalField(
+        source="latitude",
+        max_digits=9,
+        decimal_places=6,
+        allow_null=True,
+        read_only=True,
+    )
+    lng = serializers.DecimalField(
+        source="longitude",
+        max_digits=9,
+        decimal_places=6,
+        allow_null=True,
+        read_only=True,
+    )
+    createdAt = serializers.DateTimeField(source="submitted_at")
+    updatedAt = serializers.DateTimeField(source="updated_at")
+
+    class Meta:
+        model = Report
+        fields = [
+            "id",
+            "category",
+            "description",
+            "area",
+            "lat",
+            "lng",
+            "status",
+            "orgId",
+            "organizationName",
+            "createdAt",
+            "updatedAt",
+        ]
+
+    def get_orgId(self, obj):
+        return str(obj.organization_id) if obj.organization_id else None
+
+
 class StaffReportActionSerializer(serializers.Serializer):
     type = serializers.ChoiceField(choices=[
         "start_review",

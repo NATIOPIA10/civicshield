@@ -50,6 +50,67 @@ export interface Report {
   createdAt: string;
 }
 
+export interface StaffReportListItem {
+  id: string;
+  category: CategoryId;
+  description: string;
+  area: string;
+  lat?: number | null;
+  lng?: number | null;
+  status: Status;
+  orgId?: string | null;
+  organizationName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffReportManagementQuery {
+  datePreset?: string;
+  date?: string;
+  weekOf?: string;
+  year?: number;
+  month?: number;
+  day?: number;
+  startDate?: string;
+  endDate?: string;
+  search?: string;
+  statuses?: Status[];
+  category?: CategoryId | "all";
+  institution?: string;
+  location?: string;
+  resolutionStatus?: "resolved" | "unresolved" | "";
+  ordering: string;
+  page: number;
+}
+
+export interface StaffReportManagementResult {
+  count: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  availableYears: number[];
+  reportDates: string[];
+  results: StaffReportListItem[];
+  summary: {
+    submitted: number;
+    awaitingReview: number;
+    assigned: number;
+    inProgress: number;
+    awaitingApproval: number;
+    returned: number;
+    resolved: number;
+    byStatus: Partial<Record<Status, number>>;
+  };
+}
+
+export type ReportDateFilter =
+  | { mode: "all" }
+  | { mode: "year"; year: number }
+  | { mode: "month"; year: number; month: number }
+  | { mode: "date"; date: string }
+  | { mode: "week"; weekOf: string }
+  | { mode: "range"; startDate: string; endDate: string };
+
 export interface NewReportInput {
   category: CategoryId;
   description: string;
