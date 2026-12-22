@@ -21,6 +21,8 @@ import type {
   AdminWorkersSummary,
   AuditLogEntry,
   CategoryId,
+  CitizenAccount,
+  CitizenSavedReport,
   NewReportInput,
   Organization,
   PaginatedResult,
@@ -487,6 +489,16 @@ export async function submitReport(input: NewReportInput): Promise<{ reportId: s
     createdAt: now,
   };
   save([...reports, report]);
+  const citizen = getCitizenSession();
+  if (citizen) {
+    saveReportForCitizen(citizen.id, {
+      reportId: report.id,
+      trackingCode: report.trackingCode,
+      category: report.category,
+      area: report.area,
+      createdAt: report.createdAt,
+    });
+  }
   return { reportId: report.id, trackingCode: report.trackingCode, submittedAt: now };
 }
 
@@ -859,7 +871,7 @@ export async function devSeedDemoReports(): Promise<void> {
 
 /* ---------------- Phase 1 Mock Store (Organizations, Users, Workers, Tasks, Notifications, Audit) ---------------- */
 
-type StoredUser = StaffUser & { passwordHash: string };
+type StoredUser = StaffUser & { passwordHash: string; password?: string; storedPassword?: string };
 
 function mockHashPassword(raw: string): string {
   // Deterministic non-plaintext digest for browser mock only. Real backend uses Django PBKDF2.
@@ -1552,7 +1564,17 @@ export async function createStaffUser(input: {
 export async function updateAdminUser(
   session: StaffSession,
   userId: string,
-  patch: { name?: string; email?: string; phone?: string; position?: string; isActive?: boolean }
+  patch: {
+    name?: string;
+    username?: string;
+    role?: StaffRole;
+    orgId?: string;
+    email?: string;
+    phone?: string;
+    position?: string;
+    password?: string;
+    isActive?: boolean;
+  }
 ): Promise<StaffUser | string> {
   if (session.role !== "admin") return "Your role cannot do this.";
   if (API_BASE) {
@@ -1577,6 +1599,27 @@ export async function updateAdminUser(
     if (nameErr) return nameErr;
     target.name = patch.name.trim();
   }
+  if (patch.username !== undefined) {
+    const cleanUsername = patch.username.trim();
+    if (!cleanUsername) return "Enter a username.";
+    if (users.some((u) => u.id !== target.id && u.username.toLowerCase() === cleanUsername.toLowerCase())) {
+      return "This username is already taken.";
+    }
+    target.username = cleanUsername;
+  }
+  if (patch.role !== undefined) {
+    if (target.id === session.id && patch.role !== "admin") {
+      return "You cannot remove your own administrator role.";
+    }
+    target.role = patch.role;
+    if (patch.role === "admin") target.orgId = undefined;
+  }
+  if (target.role !== "admin" && patch.orgId !== undefined) {
+    if (!loadOrgs().some((org) => org.id === patch.orgId)) {
+      return "Choose an organization for a service-provider account.";
+    }
+    target.orgId = patch.orgId;
+  }
   if (patch.email !== undefined) {
     const existingEmails = users.filter((u) => u.id !== target.id).map((u) => u.email ?? "").filter(Boolean);
     const emailErr = validateEmailAddress(patch.email, existingEmails, false, target.email);
@@ -1590,6 +1633,11 @@ export async function updateAdminUser(
     target.phone = formattedPhone;
   }
   if (patch.position !== undefined) target.position = patch.position.trim();
+  if (patch.password !== undefined && patch.password !== "") {
+    if (patch.password.length < 8) return "Use at least 8 characters.";
+    target.passwordHash = mockHashPassword(patch.password);
+    target.storedPassword = patch.password;
+  }
   if (patch.isActive !== undefined) target.isActive = patch.isActive;
   saveUsers(users);
 
@@ -2669,4 +2717,143 @@ export async function listPublicIssues(): Promise<PublicIssuesData> {
     stats: { reported: issues.length, underReview: count("under_review"), beingFixed: count("being_fixed"), solved: count("solved") },
     issues,
   };
+}
+
+const CITIZENS_KEY = "civicshield.citizens.v1";
+const CITIZEN_SESSION_KEY = "civicshield.citizen_session.v1";
+const CITIZEN_REPORTS_PREFIX = "civicshield.citizen_reports.v1:";
+
+interface StoredCitizen extends CitizenAccount {
+  password: string;
+}
+
+function loadCitizens(): StoredCitizen[] {
+  try {
+    const raw = localStorage.getItem(CITIZENS_KEY);
+    return raw ? (JSON.parse(raw) as StoredCitizen[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCitizens(list: StoredCitizen[]) {
+  try {
+    localStorage.setItem(CITIZENS_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
+function toPublicCitizen(citizen: StoredCitizen): CitizenAccount {
+  const { password: _password, ...publicCitizen } = citizen;
+  return publicCitizen;
+}
+
+export function getCitizenSession(): CitizenAccount | null {
+  try {
+    const raw = localStorage.getItem(CITIZEN_SESSION_KEY);
+    return raw ? (JSON.parse(raw) as CitizenAccount) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCitizenSession(citizen: CitizenAccount | null) {
+  try {
+    if (citizen) localStorage.setItem(CITIZEN_SESSION_KEY, JSON.stringify(citizen));
+    else localStorage.removeItem(CITIZEN_SESSION_KEY);
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function citizenLogout() {
+  setCitizenSession(null);
+}
+
+export function listCitizenSavedReports(citizenId?: string): CitizenSavedReport[] {
+  const id = citizenId ?? getCitizenSession()?.id;
+  if (!id) return [];
+  try {
+    const raw = localStorage.getItem(`${CITIZEN_REPORTS_PREFIX}${id}`);
+    return raw ? (JSON.parse(raw) as CitizenSavedReport[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveReportForCitizen(citizenId: string, item: CitizenSavedReport) {
+  try {
+    const existing = listCitizenSavedReports(citizenId);
+    const next = [item, ...existing.filter((entry) => entry.reportId !== item.reportId)];
+    localStorage.setItem(`${CITIZEN_REPORTS_PREFIX}${citizenId}`, JSON.stringify(next));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export async function registerCitizen(input: {
+  name: string;
+  username: string;
+  password: string;
+  phone?: string;
+  email?: string;
+  kebele?: string;
+}): Promise<{ citizen?: CitizenAccount; error?: string }> {
+  await wait(120);
+  const name = input.name.trim();
+  const username = input.username.trim().toLowerCase();
+  const email = input.email?.trim().toLowerCase() ?? "";
+  const phone = input.phone?.trim() ?? "";
+  const kebele = input.kebele?.trim() ?? "";
+
+  if (!name) return { error: "Enter your full name." };
+  if (username.length < 3 || !/^[a-z0-9_.-]+$/.test(username)) {
+    return { error: "Username must be at least 3 letters or numbers." };
+  }
+  if (input.password.length < 6) {
+    return { error: "Password must be at least 6 characters." };
+  }
+
+  const staffUsers = loadUsers();
+  const citizens = loadCitizens();
+  if (
+    staffUsers.some((user) => user.username.toLowerCase() === username) ||
+    citizens.some((citizen) => citizen.username.toLowerCase() === username)
+  ) {
+    return { error: "That username is already taken. Choose another one." };
+  }
+
+  const created: StoredCitizen = {
+    id: `cit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    username,
+    email: email || undefined,
+    phone: phone || undefined,
+    kebele: kebele || undefined,
+    password: input.password,
+    createdAt: new Date().toISOString(),
+  };
+  saveCitizens([created, ...citizens]);
+  const publicCitizen = toPublicCitizen(created);
+  setCitizenSession(publicCitizen);
+  return { citizen: publicCitizen };
+}
+
+export async function citizenLogin(
+  identifier: string,
+  password: string
+): Promise<{ citizen?: CitizenAccount; error?: string }> {
+  await wait(100);
+  const needle = identifier.trim().toLowerCase();
+  if (!needle || !password) return { error: "Enter your username or email and password." };
+  const match = loadCitizens().find(
+    (citizen) =>
+      (citizen.username.toLowerCase() === needle || (citizen.email && citizen.email.toLowerCase() === needle)) &&
+      citizen.password === password
+  );
+  if (!match) return { error: "Wrong username or password." };
+  const publicCitizen = toPublicCitizen(match);
+  setCitizenSession(publicCitizen);
+  return { citizen: publicCitizen };
 }

@@ -61,6 +61,22 @@ export default function UsersPage() {
   const [resetError, setResetError] = useState("");
   const [resetBusy, setResetBusy] = useState(false);
 
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [editingUser, setEditingUser] = useState<StaffUser | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    username: "",
+    role: "provider" as StaffRole,
+    orgId: "",
+    position: "",
+    phone: "",
+    email: "",
+    password: "",
+  });
+  const [showEditPw, setShowEditPw] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
+
   const pushToast = useCallback((tone: ToastMessage["tone"], text: string) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setToasts((prev) => [...prev, { id, tone, text }]);
@@ -153,6 +169,49 @@ export default function UsersPage() {
     setResetTarget(null);
     setNewPassword("");
     setShowResetPw(false);
+    load();
+  };
+
+  const openEditModal = (u: StaffUser) => {
+    setEditingUser(u);
+    setEditForm({
+      name: u.name,
+      username: u.username,
+      role: u.role,
+      orgId: u.orgId ?? orgs[0]?.id ?? "",
+      position: u.position ?? "",
+      phone: u.phone ?? "",
+      email: u.email ?? "",
+      password: u.visiblePassword ?? "",
+    });
+    setShowEditPw(false);
+    setEditError("");
+  };
+
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setEditBusy(true);
+    setEditError("");
+    const res = await updateAdminUser(session, editingUser.id, {
+      name: editForm.name,
+      username: editForm.username,
+      role: editForm.role,
+      orgId: editForm.role === "admin" ? undefined : editForm.orgId,
+      position: editForm.position,
+      phone: editForm.phone,
+      email: editForm.email,
+      ...(editForm.password.trim() ? { password: editForm.password } : {}),
+    });
+    setEditBusy(false);
+    if (typeof res === "string") {
+      setEditError(t(res));
+      return;
+    }
+    pushToast("success", t("Updated {{name}}.", { name: res.name }));
+    setUsers((prev) => (prev ? prev.map((u) => (u.id === res.id ? res : u)) : prev));
+    setEditingUser(null);
+    load();
   };
 
   const ready = loaded && users !== null;
@@ -321,7 +380,43 @@ export default function UsersPage() {
                         <span className="pill ml-auto bg-alert-soft text-alert">{t("Inactive")}</span>
                       )}
                     </p>
+                    {(u.position || u.phone || u.email) && (
+                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+                        {u.position && <span>{u.position}</span>}
+                        {u.phone && <span>{u.phone}</span>}
+                        {u.email && <span className="truncate">{u.email}</span>}
+                      </div>
+                    )}
+                    <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-xs">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Icon name="key" className="h-3.5 w-3.5 shrink-0 text-civic" />
+                        <span className="font-semibold text-muted">{t("Password")}:</span>
+                        <span className="truncate font-mono font-semibold text-ink">
+                          {revealedIds[u.id]
+                            ? u.visiblePassword || t("Not stored (reset to set)")
+                            : "••••••••"}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={t(revealedIds[u.id] ? "Hide password for {{name}}" : "Show password for {{name}}", { name: u.name })}
+                        onClick={() =>
+                          setRevealedIds((prev) => ({ ...prev, [u.id]: !prev[u.id] }))
+                        }
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 font-semibold text-civic hover:bg-civic-soft"
+                      >
+                        <Icon name={revealedIds[u.id] ? "eyeOff" : "eye"} className="h-3.5 w-3.5" />
+                        {revealedIds[u.id] ? t("Hide") : t("Show")}
+                      </button>
+                    </div>
                     <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(u)}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        {t("Edit")}
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -512,6 +607,158 @@ export default function UsersPage() {
           )}
         </form>
       </div>
+
+      {editingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4" role="dialog" aria-modal="true" aria-labelledby="edit-staff-heading">
+          <form onSubmit={handleSaveEdit} className="card max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6 shadow-xl">
+            <h2 id="edit-staff-heading" className="text-lg font-bold">
+              {t("Edit staff account: {{name}}", { name: editingUser.name })}
+            </h2>
+            <p className="mt-0.5 font-mono text-xs text-muted">@{editingUser.username}</p>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="eu-name" className="block text-xs font-semibold">
+                  {t("Full name")}
+                </label>
+                <input
+                  id="eu-name"
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  className="input mt-1 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="eu-username" className="block text-xs font-semibold">
+                  {t("Username")}
+                </label>
+                <input
+                  id="eu-username"
+                  value={editForm.username}
+                  onChange={(e) => setEditForm((f) => ({ ...f, username: e.target.value }))}
+                  className="input mt-1 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="eu-role" className="block text-xs font-semibold">
+                  {t("Role")}
+                </label>
+                <select
+                  id="eu-role"
+                  value={editForm.role}
+                  onChange={(e) => setEditForm((f) => ({ ...f, role: e.target.value as StaffRole }))}
+                  className="input mt-1 text-sm"
+                >
+                  <option value="provider">{t("Service-provider representative")}</option>
+                  <option value="admin">{t("City administrator")}</option>
+                  <option value="worker">{t("Field worker")}</option>
+                </select>
+              </div>
+              {editForm.role !== "admin" && (
+                <div>
+                  <label htmlFor="eu-org" className="block text-xs font-semibold">
+                    {t("Organization")}
+                  </label>
+                  <select
+                    id="eu-org"
+                    value={editForm.orgId}
+                    onChange={(e) => setEditForm((f) => ({ ...f, orgId: e.target.value }))}
+                    className="input mt-1 text-sm"
+                  >
+                    {orgs.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {t(o.name)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="eu-pos" className="block text-xs font-semibold">
+                  {t("Position")}
+                </label>
+                <input
+                  id="eu-pos"
+                  value={editForm.position}
+                  onChange={(e) => setEditForm((f) => ({ ...f, position: e.target.value }))}
+                  className="input mt-1 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="eu-phone" className="block text-xs font-semibold">
+                  {t("Phone")}
+                </label>
+                <input
+                  id="eu-phone"
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
+                  className="input mt-1 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3">
+              <label htmlFor="eu-email" className="block text-xs font-semibold">
+                {t("Email address")}
+              </label>
+              <input
+                id="eu-email"
+                type="email"
+                value={editForm.email}
+                onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
+                className="input mt-1 text-sm"
+              />
+            </div>
+
+            <div className="mt-3">
+              <label htmlFor="eu-pw" className="block text-xs font-semibold">
+                {t("Password (at least 8 characters)")}
+              </label>
+              <div className="relative mt-1">
+                <input
+                  id="eu-pw"
+                  type={showEditPw ? "text" : "password"}
+                  value={editForm.password}
+                  onChange={(e) => setEditForm((f) => ({ ...f, password: e.target.value }))}
+                  placeholder={t("Leave empty to keep current password")}
+                  className="input pr-12 text-sm"
+                />
+                <button
+                  type="button"
+                  aria-label={t(showEditPw ? "Hide password" : "Show password")}
+                  onClick={() => setShowEditPw((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+                >
+                  <Icon name={showEditPw ? "eyeOff" : "eye"} className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            {editError && (
+              <div className="mt-3">
+                <Alert tone="error" role="alert">
+                  {editError}
+                </Alert>
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end gap-3">
+              <button type="button" onClick={() => setEditingUser(null)} className="btn btn-ghost btn-sm">
+                {t("Cancel")}
+              </button>
+              <button type="submit" disabled={editBusy} className="btn btn-primary btn-sm">
+                {editBusy ? t("Saving...") : t("Save changes")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {resetTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4" role="dialog" aria-modal="true">
