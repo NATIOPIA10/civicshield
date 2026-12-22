@@ -6,10 +6,14 @@ import { CATEGORIES, Report, STATUS_LABEL } from "../types";
 import { useTranslation } from "react-i18next";
 
 const DILLA: [number, number] = [6.4089, 38.31];
+type ReportMapItem = Pick<Report, "id" | "category" | "status"> & {
+  lat?: number | null;
+  lng?: number | null;
+};
 
-export default function ReportMap({ reports }: { reports: Report[] }) {
+export default function ReportMap({ reports }: { reports: ReportMapItem[] }) {
   const { t } = useTranslation("staff");
-  const located = reports.filter((r) => r.lat !== undefined && r.lng !== undefined);
+  const located = reports.filter((r) => r.lat !== undefined && r.lat !== null && r.lng !== undefined && r.lng !== null);
   return (
     <div>
       <MapContainer center={DILLA} zoom={13} scrollWheelZoom={false} className="h-96 w-full rounded-lg border border-line">
@@ -20,7 +24,7 @@ export default function ReportMap({ reports }: { reports: Report[] }) {
         {located.map((r) => (
           <CircleMarker
             key={r.id}
-            center={[r.lat!, r.lng!]}
+            center={[Number(r.lat), Number(r.lng)]}
             radius={8}
             pathOptions={{ color: isOpen(r.status) ? "#9a6412" : "#0f6b57", fillOpacity: 0.7 }}
           >

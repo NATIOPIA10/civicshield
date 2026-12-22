@@ -22,6 +22,9 @@ import type {
   Report,
   StaffAction,
   StaffRole,
+  StaffReportManagementQuery,
+  StaffReportManagementResult,
+  StaffReportListItem,
   StaffSession,
   StaffUser,
   Status,
@@ -104,8 +107,24 @@ function saveRememberedUsername(username: string, remember: boolean) {
 interface ApiErrorPayload {
   code?: string;
   message?: string;
-  detail?: string;
+  detail?: unknown;
   fields?: Record<string, string>;
+}
+
+function getApiErrorMessage(payload: ApiErrorPayload): string {
+  if (payload.message) return payload.message;
+  if (typeof payload.detail === "string") return payload.detail;
+  if (payload.fields) {
+    return Object.entries(payload.fields).map(([field, message]) => `${field}: ${message}`).join(" ");
+  }
+  if (payload.detail && typeof payload.detail === "object") {
+    const messages = Object.entries(payload.detail).map(([field, value]) => {
+      const text = Array.isArray(value) ? value.join(", ") : String(value);
+      return `${field}: ${text}`;
+    });
+    if (messages.length) return messages.join(" ");
+  }
+  return "Request failed.";
 }
 
 async function refreshLiveAccessToken(): Promise<boolean> {
@@ -191,7 +210,7 @@ async function apiRequest<T>(
     status: res.status,
     error: {
       code: errPayload.code,
-      message: errPayload.message || errPayload.detail || "Request failed.",
+      message: getApiErrorMessage(errPayload),
       fields: errPayload.fields,
     },
   };
@@ -249,7 +268,7 @@ async function publicJsonRequest<T>(
     ok: false,
     status: response.status,
     error: {
-      message: parsed?.message || parsed?.detail || "Request failed.",
+      message: parsed ? getApiErrorMessage(parsed) : "Request failed.",
       fields: parsed?.fields,
     },
   };
@@ -651,6 +670,195 @@ export async function listStaffReports(s: StaffSession): Promise<Report[]> {
   await wait(150);
   if (s.role === "worker") return [];
   return load().filter((r) => visible(s, r)).reverse();
+}
+
+function dillaDateKey(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Addis_Ababa",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function shiftDateKey(value: string, days: number): string {
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function managementDateRange(query: StaffReportManagementQuery) {
+  if (query.date) return { start: query.date, end: query.date };
+  if (query.year !== undefined && query.month !== undefined && query.day !== undefined) {
+    const selectedDate = `${query.year}-${String(query.month).padStart(2, "0")}-${String(query.day).padStart(2, "0")}`;
+    return { start: selectedDate, end: selectedDate };
+  }
+  if (query.weekOf) {
+    const weekday = new Date(`${query.weekOf}T00:00:00Z`).getUTCDay();
+    const start = shiftDateKey(query.weekOf, -((weekday + 6) % 7));
+    return { start, end: shiftDateKey(start, 6) };
+  }
+  if (query.year !== undefined) {
+    const start = `${query.year}-01-01`;
+    const nextMonth = query.month === 12
+      ? `${query.year + 1}-01-01`
+      : query.month !== undefined
+        ? `${query.year}-${String(query.month + 1).padStart(2, "0")}-01`
+        : "";
+    const end = query.month !== undefined ? shiftDateKey(nextMonth, -1) : `${query.year}-12-31`;
+    return {
+      start: query.month !== undefined ? `${query.year}-${String(query.month).padStart(2, "0")}-01` : start,
+      end,
+    };
+  }
+  if (query.startDate || query.endDate) {
+    return { start: query.startDate ?? "", end: query.endDate ?? "" };
+  }
+  const preset = query.datePreset ?? "all";
+  const today = dillaDateKey(new Date());
+  if (preset === "all") return null;
+  if (preset === "today") return { start: today, end: today };
+  if (preset === "yesterday") {
+    const yesterday = shiftDateKey(today, -1);
+    return { start: yesterday, end: yesterday };
+  }
+  if (preset === "this_week" || preset === "last_week") {
+    const day = new Date(`${today}T00:00:00Z`).getUTCDay();
+    let start = shiftDateKey(today, -((day + 6) % 7));
+    if (preset === "last_week") start = shiftDateKey(start, -7);
+    return { start, end: shiftDateKey(start, 6) };
+  }
+  if (preset === "this_month" || preset === "last_month") {
+    const first = `${today.slice(0, 7)}-01`;
+    const end = shiftDateKey(first, -1);
+    return preset === "this_month"
+      ? { start: first, end: shiftDateKey(shiftDateKey(first, 32).slice(0, 7) + "-01", -1) }
+      : { start: `${end.slice(0, 7)}-01`, end };
+  }
+  if (preset === "this_year" || preset === "last_year") {
+    const year = Number(today.slice(0, 4)) - (preset === "last_year" ? 1 : 0);
+    return { start: `${year}-01-01`, end: `${year}-12-31` };
+  }
+  return null;
+}
+
+export async function listManagedStaffReports(
+  session: StaffSession,
+  query: StaffReportManagementQuery,
+): Promise<StaffReportManagementResult> {
+  if (API_BASE) {
+    const params = new URLSearchParams({
+      manage: "1",
+      page: String(query.page),
+      ordering: query.ordering,
+    });
+    if (query.datePreset && !query.date && !query.weekOf && query.year === undefined && !query.startDate && !query.endDate) {
+      params.set("date_preset", query.datePreset);
+    }
+    if (query.date) params.set("date", query.date);
+    if (query.weekOf) params.set("week_of", query.weekOf);
+    if (query.year !== undefined) params.set("year", String(query.year));
+    if (query.month !== undefined) params.set("month", String(query.month));
+    if (query.day !== undefined) params.set("day", String(query.day));
+    if (query.startDate) params.set("start_date", query.startDate);
+    if (query.endDate) params.set("end_date", query.endDate);
+    if (query.search?.trim()) params.set("search", query.search.trim());
+    if (query.statuses?.length) params.set("status", query.statuses.join(","));
+    if (query.category && query.category !== "all") params.set("category", query.category);
+    if (query.institution) params.set("institution", query.institution);
+    if (query.location?.trim()) params.set("location", query.location.trim());
+    if (query.resolutionStatus) params.set("resolution_status", query.resolutionStatus);
+    const response = await apiRequest<StaffReportManagementResult>(
+      `/staff/reports?${params.toString()}`,
+    );
+    if (!response.ok) {
+      throw new Error(response.error.message || "Could not load reports.");
+    }
+    return response.data;
+  }
+
+  const reports = session.role === "worker" ? [] : load().filter((report) => visible(session, report));
+  const range = managementDateRange(query);
+  const availableYears = [...new Set(reports.map((report) => Number(dillaDateKey(report.createdAt).slice(0, 4))))]
+    .sort((left, right) => right - left);
+  const organizationName = (id?: string) => loadOrgs().find((item) => item.id === id)?.name ?? "";
+  const search = query.search?.trim().toLocaleLowerCase() ?? "";
+  const matching = reports
+    .map<StaffReportListItem>((report) => ({
+      id: report.id,
+      category: report.category,
+      description: report.description,
+      area: report.area,
+      lat: report.lat,
+      lng: report.lng,
+      status: report.status,
+      orgId: report.orgId,
+      organizationName: organizationName(report.orgId),
+      createdAt: report.createdAt,
+      updatedAt: report.createdAt,
+    }))
+    .filter((report) => {
+      const submittedDate = dillaDateKey(report.createdAt);
+      if (range && (submittedDate < range.start || submittedDate > range.end)) return false;
+      if (search && ![
+        report.id,
+        report.category,
+        report.description,
+        report.area,
+        report.organizationName ?? "",
+      ].some((value) => value.toLocaleLowerCase().includes(search))) return false;
+      if (query.category && query.category !== "all" && report.category !== query.category) return false;
+      if (query.institution && report.orgId !== query.institution) return false;
+      if (query.location?.trim() && !report.area.toLocaleLowerCase().includes(query.location.trim().toLocaleLowerCase())) return false;
+      return true;
+    });
+  const summaryReports = matching.filter((report) => {
+    if (query.resolutionStatus === "resolved" && report.status !== "closed") return false;
+    if (query.resolutionStatus === "unresolved" && report.status === "closed") return false;
+    return true;
+  });
+  const byStatus: Partial<Record<Status, number>> = {};
+  for (const report of summaryReports) byStatus[report.status] = (byStatus[report.status] ?? 0) + 1;
+  const filteredReports = summaryReports.filter((report) =>
+    !query.statuses?.length || query.statuses.includes(report.status),
+  );
+  const direction = query.ordering.startsWith("-") ? -1 : 1;
+  const orderField = query.ordering.replace(/^-/, "");
+  const sorted = filteredReports.sort((left, right) => {
+    const a = orderField === "submitted_at" ? left.createdAt : orderField === "updated_at" ? left.updatedAt : orderField === "status" ? left.status : orderField === "category" ? left.category : orderField === "area" ? left.area : left.id;
+    const b = orderField === "submitted_at" ? right.createdAt : orderField === "updated_at" ? right.updatedAt : orderField === "status" ? right.status : orderField === "category" ? right.category : orderField === "area" ? right.area : right.id;
+    return (orderField === "submitted_at" || orderField === "updated_at"
+      ? Date.parse(a) - Date.parse(b)
+      : a.localeCompare(b)) * direction;
+  });
+  const pageSize = 25;
+  const totalPages = Math.ceil(sorted.length / pageSize);
+  const reportDates = query.year !== undefined && query.month !== undefined
+    ? [...new Set(filteredReports.map((report) => dillaDateKey(report.createdAt)))].sort()
+    : [];
+  return {
+    count: sorted.length,
+    page: query.page,
+    pageSize,
+    totalPages,
+    availableYears,
+    reportDates,
+    results: sorted.slice((query.page - 1) * pageSize, query.page * pageSize),
+    summary: {
+      submitted: byStatus.submitted ?? 0,
+      awaitingReview: byStatus.under_review ?? 0,
+      assigned: byStatus.assigned ?? 0,
+      inProgress: byStatus.in_progress ?? 0,
+      awaitingApproval: byStatus.resolution_submitted ?? 0,
+      returned: byStatus.returned ?? 0,
+      resolved: byStatus.closed ?? 0,
+      byStatus,
+    },
+  };
 }
 
 export async function getStaffReport(s: StaffSession, id: string): Promise<Report | null> {

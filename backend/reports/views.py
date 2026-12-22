@@ -1,8 +1,11 @@
 import logging
 import base64
 import binascii
+from datetime import date, datetime, time, timedelta
 from django.core.files.base import ContentFile
 from django.conf import settings
+from django.db.models import Count, Q
+from django.db.models.functions import ExtractYear, TruncDate
 from drf_spectacular.utils import extend_schema
 from django.db import transaction
 from django.utils import timezone
@@ -35,6 +38,7 @@ from .serializers import (
     PublicReportCreateResponseSerializer,
     PublicReportTrackResponseSerializer,
     StaffReportSerializer,
+    StaffReportManagementSerializer,
     StaffReportActionSerializer,
 )
 from .services import (
@@ -44,6 +48,148 @@ from .services import (
 
 
 logger = logging.getLogger(__name__)
+
+REPORT_DATE_PRESETS = {
+    "all",
+    "today",
+    "yesterday",
+    "this_week",
+    "last_week",
+    "this_month",
+    "last_month",
+    "this_year",
+    "last_year",
+    "custom",
+}
+
+
+def _management_date_range(query_params):
+    preset = query_params.get("date_preset")
+    start_value = query_params.get("start_date")
+    end_value = query_params.get("end_date")
+    date_value = query_params.get("date")
+    week_value = query_params.get("week_of")
+    year_value = query_params.get("year")
+    month_value = query_params.get("month")
+    day_value = query_params.get("day")
+    explicit_selectors = [
+        bool(date_value),
+        bool(week_value),
+        bool(year_value or month_value or day_value),
+    ]
+    if sum(explicit_selectors) > 1:
+        raise ValidationError({"date_filter": "Choose one calendar date filter at a time."})
+    if (date_value or week_value or year_value or month_value) and (
+        preset is not None or start_value or end_value
+    ):
+        raise ValidationError({"date_filter": "Calendar filters cannot be combined with preset or range dates."})
+    if (start_value or end_value) and preset not in (None, "custom"):
+        raise ValidationError({"date_range": "Choose either a preset or a custom date range."})
+
+    def parse_date(value, field):
+        try:
+            parsed = date.fromisoformat(value)
+        except (TypeError, ValueError):
+            raise ValidationError({field: "Enter a date in YYYY-MM-DD format."})
+        if parsed.isoformat() != value:
+            raise ValidationError({field: "Enter a date in YYYY-MM-DD format."})
+        if parsed.year == 9999:
+            raise ValidationError({field: "Date must be before year 9999."})
+        return parsed
+
+    if date_value:
+        start = end = parse_date(date_value, "date")
+    elif week_value:
+        selected_day = parse_date(week_value, "week_of")
+        start = selected_day - timedelta(days=selected_day.weekday())
+        end = start + timedelta(days=6)
+    elif year_value or month_value or day_value:
+        if not year_value:
+            raise ValidationError({"year": "Choose a year."})
+        if day_value and not month_value:
+            raise ValidationError({"month": "Choose a month for the selected date."})
+        try:
+            selected_year = int(year_value)
+        except (TypeError, ValueError):
+            raise ValidationError({"year": "Choose a valid year."})
+        if selected_year < 1 or selected_year > 9998:
+            raise ValidationError({"year": "Choose a year between 1 and 9998."})
+        if month_value:
+            try:
+                selected_month = int(month_value)
+            except (TypeError, ValueError):
+                raise ValidationError({"month": "Choose a month from 1 to 12."})
+            if selected_month < 1 or selected_month > 12:
+                raise ValidationError({"month": "Choose a month from 1 to 12."})
+            start = date(selected_year, selected_month, 1)
+            if day_value:
+                try:
+                    start = date(selected_year, selected_month, int(day_value))
+                except (TypeError, ValueError):
+                    raise ValidationError(
+                        {"day": "Choose a valid day for the selected month and year."}
+                    )
+                end = start
+            elif selected_month == 12:
+                end = date(selected_year, 12, 31)
+            else:
+                end = date(selected_year, selected_month + 1, 1) - timedelta(days=1)
+        else:
+            start = date(selected_year, 1, 1)
+            end = date(selected_year, 12, 31)
+    else:
+        if preset is None and (start_value or end_value):
+            preset = "custom"
+        if preset is None:
+            preset = "all"
+    if not any(explicit_selectors) and preset not in REPORT_DATE_PRESETS:
+        raise ValidationError({"date_preset": "Choose a supported date period."})
+
+    if not (date_value or week_value or year_value or month_value) and preset == "all":
+        return None, None
+
+    if not (date_value or week_value or year_value or month_value):
+        today = timezone.localdate()
+        if preset == "today":
+            start = end = today
+        elif preset == "yesterday":
+            start = end = today - timedelta(days=1)
+        elif preset in ("this_week", "last_week"):
+            start = today - timedelta(days=today.weekday())
+            if preset == "last_week":
+                start -= timedelta(days=7)
+            end = start + timedelta(days=6)
+        elif preset in ("this_month", "last_month"):
+            first_this_month = date(today.year, today.month, 1)
+            if preset == "this_month":
+                start = first_this_month
+                end = date(today.year, today.month, 1) + timedelta(days=32)
+                end = date(end.year, end.month, 1) - timedelta(days=1)
+            else:
+                end = first_this_month - timedelta(days=1)
+                start = date(end.year, end.month, 1)
+        elif preset in ("this_year", "last_year"):
+            selected_year = today.year if preset == "this_year" else today.year - 1
+            start = date(selected_year, 1, 1)
+            end = date(selected_year, 12, 31)
+        elif preset == "custom":
+            if not start_value or not end_value:
+                raise ValidationError(
+                    {"date_range": "A custom period requires both start_date and end_date."}
+                )
+            start = parse_date(start_value, "start_date")
+            end = parse_date(end_value, "end_date")
+
+    if start > end:
+        raise ValidationError({"date_range": "The start date must not be after the end date."})
+
+    current_tz = timezone.get_current_timezone()
+    start_at = timezone.make_aware(datetime.combine(start, time.min), current_tz)
+    end_at = timezone.make_aware(
+        datetime.combine(end + timedelta(days=1), time.min),
+        current_tz,
+    )
+    return start_at, end_at
 
 
 class PhotoStorageUnavailable(APIException):
@@ -258,6 +404,148 @@ class PublicReportTrackView(APIView):
 class StaffReportListView(APIView):
     permission_classes = [IsActiveStaff]
 
+    def _management_list(self, request, reports):
+        params = request.query_params
+        start_at, end_at = _management_date_range(params)
+        available_years = list(
+            reports.annotate(
+                report_year=ExtractYear(
+                    "submitted_at",
+                    tzinfo=timezone.get_current_timezone(),
+                )
+            )
+            .values_list("report_year", flat=True)
+            .distinct()
+            .order_by("-report_year")
+        )
+        if start_at:
+            reports = reports.filter(submitted_at__gte=start_at, submitted_at__lt=end_at)
+
+        search = params.get("search", "").strip()
+        if len(search) > 200:
+            raise ValidationError({"search": "Search must be 200 characters or fewer."})
+        if search:
+            category_choices = [
+                value
+                for value, label in Report.Category.choices
+                if search.casefold() in label.casefold()
+            ]
+            reports = reports.filter(
+                Q(id__icontains=search)
+                | Q(description__icontains=search)
+                | Q(category__icontains=search)
+                | Q(category__in=category_choices)
+                | Q(area__icontains=search)
+                | Q(organization__name__icontains=search)
+            )
+
+        category = params.get("category")
+        if category:
+            if category not in Report.Category.values:
+                raise ValidationError({"category": "Choose a valid service category."})
+            reports = reports.filter(category=category)
+
+        institution = params.get("institution") or params.get("organization")
+        if institution:
+            reports = reports.filter(organization_id=institution)
+
+        location = params.get("location", "").strip()
+        if location:
+            reports = reports.filter(area__icontains=location)
+
+        resolution_status = params.get("resolution_status")
+        if resolution_status and resolution_status not in ("resolved", "unresolved"):
+            raise ValidationError(
+                {"resolution_status": "Choose resolved or unresolved."}
+            )
+        summary_reports = reports
+        if resolution_status == "resolved":
+            summary_reports = summary_reports.filter(status=Report.Status.CLOSED)
+        elif resolution_status == "unresolved":
+            summary_reports = summary_reports.exclude(status=Report.Status.CLOSED)
+
+        status_filter = params.get("status", "").strip()
+        status_values = [value.strip() for value in status_filter.split(",") if value.strip()]
+        invalid_statuses = set(status_values) - set(Report.Status.values)
+        if invalid_statuses:
+            raise ValidationError({"status": "Choose valid report statuses."})
+        if status_values:
+            reports = summary_reports.filter(status__in=status_values)
+        else:
+            reports = summary_reports
+
+        ordering = params.get("ordering", "-submitted_at")
+        allowed_ordering = {
+            "-submitted_at",
+            "submitted_at",
+            "-updated_at",
+            "updated_at",
+            "status",
+            "category",
+            "area",
+            "id",
+        }
+        if ordering not in allowed_ordering:
+            raise ValidationError({"ordering": "Choose a supported sort order."})
+
+        try:
+            page = int(params.get("page", "1"))
+            page_size = int(params.get("page_size", "25"))
+        except ValueError:
+            raise ValidationError({"page": "Page and page_size must be positive integers."})
+        if page < 1:
+            raise ValidationError({"page": "Page must be a positive integer."})
+        if page_size < 1 or page_size > 100:
+            raise ValidationError({"page_size": "Page size must be between 1 and 100."})
+
+        by_status = {
+            item["status"]: item["count"]
+            for item in summary_reports.values("status").annotate(count=Count("pk"))
+        }
+        report_dates = []
+        if params.get("year") and params.get("month"):
+            report_dates = list(
+                reports.annotate(
+                    report_date=TruncDate(
+                        "submitted_at",
+                        tzinfo=timezone.get_current_timezone(),
+                    )
+                )
+                .values_list("report_date", flat=True)
+                .distinct()
+                .order_by("report_date")
+            )
+        status_counts = {
+            value: by_status.get(value, 0) for value in Report.Status.values
+        }
+        count = reports.count()
+        total_pages = (count + page_size - 1) // page_size
+        ordered = reports.order_by(ordering, "id" if ordering != "id" else "submitted_at")
+        page_reports = ordered[(page - 1) * page_size : page * page_size]
+
+        return Response(
+            {
+                "count": count,
+                "page": page,
+                "pageSize": page_size,
+                "totalPages": total_pages,
+                "availableYears": available_years,
+                "reportDates": [value.isoformat() for value in report_dates if value],
+                "results": StaffReportManagementSerializer(page_reports, many=True).data,
+                "summary": {
+                    "submitted": status_counts[Report.Status.SUBMITTED],
+                    "awaitingReview": status_counts[Report.Status.UNDER_REVIEW],
+                    "assigned": status_counts[Report.Status.ASSIGNED],
+                    "inProgress": status_counts[Report.Status.IN_PROGRESS],
+                    "awaitingApproval": status_counts[Report.Status.RESOLUTION_SUBMITTED],
+                    "returned": status_counts[Report.Status.RETURNED],
+                    "resolved": status_counts[Report.Status.CLOSED],
+                    "byStatus": status_counts,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
     def get(self, request):
         if request.user.role not in ("admin", "provider"):
             return Response(
@@ -273,6 +561,18 @@ class StaffReportListView(APIView):
 
         if request.user.role == "provider":
             reports = reports.filter(organization=request.user.organization)
+
+        if request.query_params.get("manage") == "1":
+            reports = Report.objects.select_related("organization").all()
+            if request.user.role == "provider":
+                if request.user.organization_id is None:
+                    reports = reports.none()
+                else:
+                    reports = reports.filter(
+                        organization_id=request.user.organization_id,
+                        category=request.user.organization.category,
+                    )
+            return self._management_list(request, reports)
 
         status_filter = request.query_params.get("status")
         category = request.query_params.get("category")

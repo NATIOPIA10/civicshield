@@ -1003,6 +1003,51 @@ describe("reports page like the dashboard", () => {
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
   });
 
+  it("searches reports and applies dropdown date filters", async () => {
+    const user = userEvent.setup();
+    const report = await submitReport({
+      category: "water",
+      description: "A leaking pipe needs prompt repair beside the public school.",
+      area: "Kebele 03",
+    });
+    open("/staff");
+    await signIn(user, "admin", "admin12345");
+    await screen.findByRole("link", { name: report.reportId });
+
+    const search = screen.getByRole("searchbox", { name: "Search current reports" });
+    await user.type(search, report.reportId.slice(-4));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "CS-2026-0001" })).not.toBeInTheDocument());
+    expect(screen.getByRole("link", { name: report.reportId })).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Period"), "date");
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Addis_Ababa",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const [year, month, day] = today.split("-").map(Number);
+    await user.selectOptions(screen.getByLabelText("Year"), String(year));
+    await user.selectOptions(screen.getByLabelText("Month"), String(month));
+    await user.selectOptions(screen.getByLabelText("Date"), String(day));
+    await user.click(screen.getByRole("button", { name: "Apply Filter" }));
+    await waitFor(() => expect(screen.getByRole("link", { name: report.reportId })).toBeInTheDocument());
+
+    await user.selectOptions(screen.getByLabelText("Period"), "range");
+    const yesterday = new Date(`${today}T00:00:00Z`);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    const yesterdayKey = yesterday.toISOString().slice(0, 10);
+    const [yesterdayYear, yesterdayMonth, yesterdayDay] = yesterdayKey.split("-").map(Number);
+    await user.selectOptions(screen.getByLabelText("Year", { selector: "#range-start-year" }), String(yesterdayYear));
+    await user.selectOptions(screen.getByLabelText("Month", { selector: "#range-start-month" }), String(yesterdayMonth));
+    await user.selectOptions(screen.getByLabelText("Date", { selector: "#range-start-day" }), String(yesterdayDay));
+    await user.selectOptions(screen.getByLabelText("Year", { selector: "#range-end-year" }), String(yesterdayYear));
+    await user.selectOptions(screen.getByLabelText("Month", { selector: "#range-end-month" }), String(yesterdayMonth));
+    await user.selectOptions(screen.getByLabelText("Date", { selector: "#range-end-day" }), String(yesterdayDay));
+    await user.click(screen.getByRole("button", { name: "Apply Filter" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: report.reportId })).not.toBeInTheDocument());
+  });
+
   it("lets an administrator filter by organization, and combines it with the cards", async () => {
     const user = userEvent.setup();
     const { water, power } = await twoReports();
