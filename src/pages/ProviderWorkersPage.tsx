@@ -1,16 +1,24 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  hasNonLetterNameChars,
+  sanitizeFullNameInput,
+} from "../accountValidation";
+import {
   createProviderTask,
   createProviderWorker,
   getProviderWorkerDetail,
   getSession,
+  isLiveBackendEnabled,
+  isUsernameAvailable,
   listProviderPasswordResets,
   listProviderWorkers,
   resetProviderWorkerPassword,
   updateProviderWorker,
 } from "../api/client";
+import { EthiopianPhoneInput } from "../components/EthiopianPhoneInput";
 import { Icon } from "../components/icons";
+import { PasswordStrength } from "../components/PasswordStrength";
 import StatCard from "../components/StatCard";
 import { Alert, ConfirmDialog, PageHeader, ToastList, ToastMessage } from "../components/ui";
 import type {
@@ -53,6 +61,8 @@ export default function ProviderWorkersPage() {
     position: "",
   });
   const [showCreatePw, setShowCreatePw] = useState(false);
+  const [nameHint, setNameHint] = useState("");
+  const [editNameHint, setEditNameHint] = useState("");
   const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
   const [createBusy, setCreateBusy] = useState(false);
 
@@ -151,6 +161,7 @@ export default function ProviderWorkersPage() {
       pushToast("success", t("Worker {{username}} created.", { username: res.username }));
       setCreateForm({ name: "", username: "", password: "", phone: "", email: "", position: "" });
       setShowCreatePw(false);
+      setNameHint("");
       await loadWorkers();
     } else {
       setCreateErrors(res as Record<string, string>);
@@ -471,9 +482,20 @@ export default function ProviderWorkersPage() {
           <input
             id="w-name"
             value={createForm.name}
-            onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setNameHint(
+                hasNonLetterNameChars(raw)
+                  ? "Only letters (A–Z, a–z) and spaces are allowed."
+                  : ""
+              );
+              setCreateForm((f) => ({ ...f, name: sanitizeFullNameInput(raw) }));
+              setCreateErrors((prev) => ({ ...prev, name: "" }));
+            }}
+            placeholder="e.g. Abebe Kebede"
             className="input mt-1"
           />
+          {nameHint && !createErrors.name && <p className="mt-1 text-xs text-signal">{nameHint}</p>}
           {fieldErr("name")}
 
           <label htmlFor="w-username" className="mt-4 block text-sm font-semibold">
@@ -482,10 +504,26 @@ export default function ProviderWorkersPage() {
           <input
             id="w-username"
             value={createForm.username}
-            onChange={(e) => setCreateForm((f) => ({ ...f, username: e.target.value }))}
+            onChange={(e) => {
+              setCreateForm((f) => ({ ...f, username: e.target.value }));
+              setCreateErrors((prev) => ({ ...prev, username: "" }));
+            }}
             autoComplete="off"
             className="input mt-1"
           />
+          {(() => {
+            const clean = createForm.username.trim();
+            if (!clean || createErrors.username) return null;
+            if (/\s/.test(clean)) {
+              return <p className="mt-1 text-xs text-alert">{t("Username cannot contain spaces.")}</p>;
+            }
+            if (isLiveBackendEnabled()) return null;
+            return isUsernameAvailable(clean) ? (
+              <p className="mt-1 text-xs text-civic-dark">Username is available.</p>
+            ) : (
+              <p className="mt-1 text-xs text-alert">{t("This username is already taken.")}</p>
+            );
+          })()}
           {fieldErr("username")}
 
           <label htmlFor="w-position" className="mt-4 block text-sm font-semibold">
@@ -494,7 +532,10 @@ export default function ProviderWorkersPage() {
           <input
             id="w-position"
             value={createForm.position}
-            onChange={(e) => setCreateForm((f) => ({ ...f, position: e.target.value }))}
+            onChange={(e) => {
+              setCreateForm((f) => ({ ...f, position: e.target.value }));
+              setCreateErrors((prev) => ({ ...prev, position: "" }));
+            }}
             placeholder={t("e.g. Field Plumber, Line Technician")}
             className="input mt-1"
           />
@@ -503,24 +544,30 @@ export default function ProviderWorkersPage() {
           <label htmlFor="w-phone" className="mt-4 block text-sm font-semibold">
             {t("Phone number")}
           </label>
-          <input
+          <EthiopianPhoneInput
             id="w-phone"
-            type="tel"
             value={createForm.phone}
-            onChange={(e) => setCreateForm((f) => ({ ...f, phone: e.target.value }))}
-            placeholder="+251..."
-            className="input mt-1"
+            invalid={Boolean(createErrors.phone)}
+            onChange={(val) => {
+              setCreateForm((f) => ({ ...f, phone: val }));
+              setCreateErrors((prev) => ({ ...prev, phone: "" }));
+            }}
           />
           {fieldErr("phone")}
 
           <label htmlFor="w-email" className="mt-4 block text-sm font-semibold">
-            {t("Email address (optional)")}
+            {t("Email address")}
           </label>
           <input
             id="w-email"
             type="email"
             value={createForm.email}
-            onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))}
+            onChange={(e) => {
+              setCreateForm((f) => ({ ...f, email: e.target.value }));
+              setCreateErrors((prev) => ({ ...prev, email: "" }));
+            }}
+            placeholder="name@example.com"
+            autoComplete="email"
             className="input mt-1"
           />
           {fieldErr("email")}
@@ -533,7 +580,10 @@ export default function ProviderWorkersPage() {
               id="w-password"
               type={showCreatePw ? "text" : "password"}
               value={createForm.password}
-              onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
+              onChange={(e) => {
+                setCreateForm((f) => ({ ...f, password: e.target.value }));
+                setCreateErrors((prev) => ({ ...prev, password: "" }));
+              }}
               autoComplete="new-password"
               className="input pr-12"
             />
@@ -546,6 +596,14 @@ export default function ProviderWorkersPage() {
               <Icon name={showCreatePw ? "eyeOff" : "eye"} className="h-5 w-5" />
             </button>
           </div>
+          <PasswordStrength
+            password={createForm.password}
+            onSuggest={(suggested) => {
+              setCreateForm((f) => ({ ...f, password: suggested }));
+              setShowCreatePw(true);
+              setCreateErrors((prev) => ({ ...prev, password: "" }));
+            }}
+          />
           {fieldErr("password")}
 
           {createErrors.non_field_errors && (
@@ -730,13 +788,31 @@ export default function ProviderWorkersPage() {
           <form onSubmit={handleEdit} className="card w-full max-w-md rounded-2xl p-6 shadow-xl">
             <h2 className="text-lg font-bold">{t("Edit worker: {{username}}", { username: editingWorker.username })}</h2>
             <label htmlFor="ew-name" className="mt-4 block text-sm font-semibold">{t("Full name")}</label>
-            <input id="ew-name" value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} className="input mt-1" />
+            <input
+              id="ew-name"
+              value={editForm.name}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setEditNameHint(
+                  hasNonLetterNameChars(raw)
+                    ? "Only letters (A–Z, a–z) and spaces are allowed."
+                    : ""
+                );
+                setEditForm((f) => ({ ...f, name: sanitizeFullNameInput(raw) }));
+              }}
+              className="input mt-1"
+            />
+            {editNameHint && <p className="mt-1 text-xs text-signal">{editNameHint}</p>}
             <label htmlFor="ew-pos" className="mt-3 block text-sm font-semibold">{t("Position / job title")}</label>
             <input id="ew-pos" value={editForm.position} onChange={(e) => setEditForm((f) => ({ ...f, position: e.target.value }))} className="input mt-1" />
             <label htmlFor="ew-phone" className="mt-3 block text-sm font-semibold">{t("Phone number")}</label>
-            <input id="ew-phone" value={editForm.phone} onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))} className="input mt-1" />
+            <EthiopianPhoneInput
+              id="ew-phone"
+              value={editForm.phone}
+              onChange={(val) => setEditForm((f) => ({ ...f, phone: val }))}
+            />
             <label htmlFor="ew-email" className="mt-3 block text-sm font-semibold">{t("Email address")}</label>
-            <input id="ew-email" type="email" value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} className="input mt-1" />
+            <input id="ew-email" type="email" placeholder="name@example.com" value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} className="input mt-1" />
             <label htmlFor="ew-duty" className="mt-3 block text-sm font-semibold">Duty status</label>
             <select id="ew-duty" value={editForm.availability} onChange={(e) => setEditForm((f) => ({ ...f, availability: e.target.value as WorkerDutyStatus }))} className="input mt-1">
               <option value="on_duty">On Duty</option>
@@ -770,7 +846,10 @@ export default function ProviderWorkersPage() {
                 id="rp-pw"
                 type={showResetPw ? "text" : "password"}
                 value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
+                onChange={(e) => {
+                  setNewPassword(e.target.value);
+                  setResetError("");
+                }}
                 className="input pr-12"
               />
               <button
@@ -782,6 +861,14 @@ export default function ProviderWorkersPage() {
                 <Icon name={showResetPw ? "eyeOff" : "eye"} className="h-5 w-5" />
               </button>
             </div>
+            <PasswordStrength
+              password={newPassword}
+              onSuggest={(suggested) => {
+                setNewPassword(suggested);
+                setShowResetPw(true);
+                setResetError("");
+              }}
+            />
             {resetError && <div className="mt-3"><Alert tone="error" role="alert">{resetError}</Alert></div>}
             <div className="mt-5 flex justify-end gap-3">
               <button type="button" onClick={() => setResetTarget(null)} className="btn btn-ghost btn-sm">{t("Cancel")}</button>

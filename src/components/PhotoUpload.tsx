@@ -7,6 +7,7 @@ export interface PhotoValue {
   size: number;
   preview: string; // data URL of the original, for the preview only
   data: Promise<string | null>; // reduced copy that the mock keeps
+  file: File;
 }
 
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -31,12 +32,22 @@ export default function PhotoUpload({ id, label, hint, optional = true, value, o
   const take = async (file?: File | null) => {
     if (!file) return;
     if (!TYPES.includes(file.type)) return setError(t("Use a JPG, PNG or WebP photo."));
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const expectedExtension = file.type === "image/jpeg"
+      ? ["jpg", "jpeg"]
+      : file.type === "image/png"
+        ? ["png"]
+        : ["webp"];
+    if (!extension || !expectedExtension.includes(extension)) {
+      return setError(t("The file extension does not match the image type."));
+    }
     if (file.size > MAX_BYTES) return setError(t("That photo is {{size}}. Choose one smaller than 5 MB.", { size: formatSize(file.size) }));
+    if (file.size === 0) return setError(t("That file could not be read. Try another photo."));
     setError("");
     setBusy(true);
     try {
       const preview = await readAsDataUrl(file);
-      onChange({ name: file.name, size: file.size, preview, data: shrink(preview) });
+      onChange({ name: file.name, size: file.size, preview, data: shrink(preview), file });
     } catch {
       setError(t("That file could not be read. Try another photo."));
     } finally {
@@ -66,15 +77,36 @@ export default function PhotoUpload({ id, label, hint, optional = true, value, o
       />
 
       {value ? (
-        <div className="mt-2 flex items-center gap-4 card p-3">
-          <img src={value.preview} alt={t("Selected photo preview")} className="h-20 w-20 shrink-0 rounded object-cover" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-medium">{value.name}</p>
-            <p className="text-sm text-muted">{formatSize(value.size)}</p>
+        <div className="mt-3 flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border border-line bg-paper p-3">
+          <img
+            src={value.preview}
+            alt={t("Selected photo preview")}
+            className="h-20 w-20 shrink-0 rounded-lg border border-line object-cover"
+          />
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <p
+              title={value.name}
+              className="line-clamp-2 break-all text-sm font-medium leading-snug text-ink"
+            >
+              {value.name}
+            </p>
+            <p className="mt-1 text-xs tabular-nums text-muted">{formatSize(value.size)}</p>
           </div>
-          <div className="flex flex-col items-end gap-1 text-sm">
-            <button type="button" onClick={() => input.current?.click()} className="link">{t("Replace")}</button>
-            <button type="button" onClick={() => { onChange(null); setError(""); }} className="font-medium text-alert underline">{t("Remove")}</button>
+          <div className="flex shrink-0 flex-col items-end gap-1.5 text-sm">
+            <button
+              type="button"
+              onClick={() => input.current?.click()}
+              className="link whitespace-nowrap font-medium"
+            >
+              {t("Replace")}
+            </button>
+            <button
+              type="button"
+              onClick={() => { onChange(null); setError(""); }}
+              className="whitespace-nowrap font-medium text-alert underline"
+            >
+              {t("Remove")}
+            </button>
           </div>
         </div>
       ) : (
@@ -83,15 +115,17 @@ export default function PhotoUpload({ id, label, hint, optional = true, value, o
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onDrop={(e) => { e.preventDefault(); setDragging(false); take(e.dataTransfer.files?.[0]); }}
-          className={`mt-2 flex cursor-pointer flex-col items-center gap-1 rounded-lg border-2 border-dashed px-4 py-8 text-center peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-civic ${
-            dragging ? "border-civic bg-civic/5" : "border-line bg-surface hover:border-civic"
+          className={`mt-3 flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-civic ${
+            dragging ? "border-civic bg-civic-soft/40" : "border-line bg-paper/60 hover:border-civic hover:bg-paper"
           }`}
         >
-          <svg aria-hidden viewBox="0 0 24 24" className="h-8 w-8 text-civic" fill="none" stroke="currentColor" strokeWidth="1.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5V18a2 2 0 002 2h14a2 2 0 002-2v-1.5M12 15V4m0 0L8 8m4-4l4 4" />
-          </svg>
-          <span className="font-medium">{t("Drag a photo here, or")} <span className="link">{t("choose a file")}</span></span>
-          <span className="max-w-sm text-sm text-muted">{hint}</span>
+          <span className="grid h-11 w-11 place-items-center rounded-full bg-civic-soft text-civic" aria-hidden>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5V18a2 2 0 002 2h14a2 2 0 002-2v-1.5M12 15V4m0 0L8 8m4-4l4 4" />
+            </svg>
+          </span>
+          <span className="text-sm font-medium">{t("Drag a photo here, or")} <span className="link">{t("choose a file")}</span></span>
+          <span className="max-w-sm text-xs leading-relaxed text-muted">{hint}</span>
         </label>
       )}
 

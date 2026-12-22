@@ -1,12 +1,12 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { getSession, listStaffReports, staffAction } from "../../api/client";
-import PhotoUpload, { PhotoValue } from "../../components/PhotoUpload";
+import { getSession, listProviderTasks, listStaffReports } from "../../api/client";
 import { Alert, PageHeader, StatusPill, ToastList, ToastMessage } from "../../components/ui";
-import type { Report } from "../../types";
+import type { Report, WorkerTask } from "../../types";
 import { usePageTitle } from "../../usePageTitle";
 import { ReportStatusBadge } from "../../worker/components/StatusBadge";
 import {
+  computeIssueProgress,
   listOrgWorkerCompletionReports,
   submitWorkerReportToAdmin,
   type ProviderWorkerReport,
@@ -18,6 +18,7 @@ export function ProviderAdminReportsPage() {
   usePageTitle("Submit to admin");
   const [session] = useState(getSession);
   const [reports, setReports] = useState<Report[] | null>(null);
+  const [tasks, setTasks] = useState<WorkerTask[]>([]);
   const [workerReports, setWorkerReports] = useState<ProviderWorkerReport[]>([]);
   const [tab, setTab] = useState<TabKey>("ready");
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -26,7 +27,6 @@ export function ProviderAdminReportsPage() {
   const [submittingFor, setSubmittingFor] = useState<Report | null>(null);
   const [selectedWorkerReportId, setSelectedWorkerReportId] = useState("");
   const [summary, setSummary] = useState("");
-  const [evidence, setEvidence] = useState<PhotoValue | null>(null);
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -40,12 +40,14 @@ export function ProviderAdminReportsPage() {
 
   const load = useCallback(async () => {
     if (!session || session.role !== "provider") return;
-    const [repList, wrList] = await Promise.all([
+    const [repList, wrList, taskList] = await Promise.all([
       listStaffReports(session),
       listOrgWorkerCompletionReports(session),
+      listProviderTasks(session),
     ]);
     setReports(repList);
     setWorkerReports(wrList);
+    setTasks(taskList);
   }, [session]);
 
   useEffect(() => {
@@ -86,24 +88,23 @@ export function ProviderAdminReportsPage() {
   }
 
   const openSubmitDialog = (citizenReport: Report) => {
-    const matchingWr = workerReports.filter((wr) => wr.reportRef === citizenReport.id);
-    const preferredWr =
-      matchingWr.find((wr) => wr.status === "approved") ?? matchingWr[0] ?? null;
+    const approvedWrs = workerReports.filter(
+      (wr) => wr.reportRef === citizenReport.id && wr.status === "approved"
+    );
+    const preferredWr = approvedWrs[0] ?? null;
+    if (!preferredWr) return;
 
     setSubmittingFor(citizenReport);
-    setSelectedWorkerReportId(preferredWr?.id ?? "");
+    setSelectedWorkerReportId(preferredWr.id);
     setSummary(
-      preferredWr
-        ? `${preferredWr.summary}${preferredWr.actionTaken ? ` Technical action: ${preferredWr.actionTaken}.` : ""}`
-        : citizenReport.resolution?.summary ?? ""
+      `${preferredWr.summary}${preferredWr.actionTaken ? ` Technical action: ${preferredWr.actionTaken}.` : ""}`
     );
-    setEvidence(null);
     setFormError("");
   };
 
   const handleWorkerReportPick = (wrId: string) => {
     setSelectedWorkerReportId(wrId);
-    const wr = workerReports.find((item) => item.id === wrId);
+    const wr = workerReports.find((item) => item.id === wrId && item.status === "approved");
     if (wr) {
       setSummary(
         `${wr.summary}${wr.actionTaken ? ` Technical action: ${wr.actionTaken}.` : ""}`
@@ -116,44 +117,27 @@ export function ProviderAdminReportsPage() {
     if (!submittingFor) return;
     setFormError("");
 
-    const chosenWr = workerReports.find((wr) => wr.id === selectedWorkerReportId);
+    const chosenWr = workerReports.find(
+      (wr) =>
+        wr.id === selectedWorkerReportId &&
+        wr.reportRef === submittingFor.id &&
+        wr.status === "approved"
+    );
+    if (!chosenWr) {
+      setFormError(
+        "Select an approved worker completion report before sending to City Administration."
+      );
+      return;
+    }
+
     setBusy(true);
-
-    if (chosenWr && !evidence) {
-      const res = await submitWorkerReportToAdmin(session, submittingFor.id, chosenWr, summary);
-      setBusy(false);
-      if (!res.ok) {
-        setFormError(res.error);
-        return;
-      }
-      pushToast("success", `Submitted resolution for ${submittingFor.id} to City Administrator.`);
-      setSubmittingFor(null);
-      await load();
-      return;
-    }
-
-    if (submittingFor.status === "assigned") {
-      const started = await staffAction(session, submittingFor.id, { type: "start_work" });
-      if (typeof started === "string") {
-        setBusy(false);
-        setFormError(started);
-        return;
-      }
-    }
-
-    const res = await staffAction(session, submittingFor.id, {
-      type: "submit_resolution",
-      summary,
-      evidenceName: evidence?.name,
-      evidenceData: evidence ? (await evidence.data) ?? undefined : undefined,
-    });
+    const res = await submitWorkerReportToAdmin(session, submittingFor.id, chosenWr, summary);
     setBusy(false);
-
-    if (typeof res === "string") {
-      setFormError(res);
+    if (!res.ok) {
+      setFormError(res.error);
       return;
     }
-    pushToast("success", `Submitted resolution for ${submittingFor.id} to City Administrator.`);
+    pushToast("success", `Approved resolution for ${submittingFor.id} sent to City Administration.`);
     setSubmittingFor(null);
     await load();
   };
@@ -162,7 +146,7 @@ export function ProviderAdminReportsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Provider Reports to City Administrator"
-        subtitle="Compile verified worker evidence and submit final completion resolutions to the City Administrator, track pending approvals, and resolve returned items."
+        subtitle="Workers submit solved issues first. Approve a worker completion report before forwarding it to City Administration."
       />
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filter admin submission status">
@@ -213,6 +197,8 @@ export function ProviderAdminReportsPage() {
         <div className="space-y-4">
           {visibleReports.map((r) => {
             const matchingWrs = workerReports.filter((wr) => wr.reportRef === r.id);
+            const assignedTask = tasks.find((t) => t.reportRef === r.id);
+            const progress = computeIssueProgress(r, assignedTask, workerReports);
             const approvedCount = matchingWrs.filter((wr) => wr.status === "approved").length;
             const latestNote = r.notes?.[r.notes.length - 1];
             const canSubmit = ["assigned", "in_progress", "returned"].includes(r.status);
@@ -229,8 +215,31 @@ export function ProviderAdminReportsPage() {
                       <span className="font-semibold text-ink">{r.area}</span>
                       <span>·</span>
                       <span>Submitted {new Date(r.createdAt).toLocaleDateString()}</span>
+                      {assignedTask && (
+                        <>
+                          <span>·</span>
+                          <span className="font-semibold text-civic">
+                            Assigned: {assignedTask.assignedToName} (1-to-1)
+                          </span>
+                        </>
+                      )}
                     </div>
                     <p className="mt-2 text-sm text-ink">{r.description}</p>
+
+                    <div className="mt-3 max-w-md">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className={`pill ${progress.badgeClass}`}>{progress.label}</span>
+                        <span className="font-bold text-ink">
+                          Step {progress.step}/{progress.totalSteps} · {progress.percent}%
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${progress.barClass}`}
+                          style={{ width: `${progress.percent}%` }}
+                        />
+                      </div>
+                    </div>
 
                     {matchingWrs.length > 0 && (
                       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
@@ -270,13 +279,26 @@ export function ProviderAdminReportsPage() {
                       Open detail
                     </Link>
                     {canSubmit && (
-                      <button
-                        type="button"
-                        onClick={() => openSubmitDialog(r)}
-                        className="btn btn-primary btn-sm"
-                      >
-                        {approvedCount > 0 ? "Submit with worker evidence" : "Submit to admin"}
-                      </button>
+                      approvedCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => openSubmitDialog(r)}
+                          className="btn btn-primary btn-sm"
+                        >
+                          Send approved report to admin
+                        </button>
+                      ) : matchingWrs.length > 0 ? (
+                        <Link
+                          to={`/staff/provider/worker-reports/${matchingWrs[0].id}`}
+                          className="btn btn-primary btn-sm"
+                        >
+                          Review worker report
+                        </Link>
+                      ) : (
+                        <Link to={`/staff/report/${r.id}`} className="btn btn-secondary btn-sm">
+                          Assign worker
+                        </Link>
+                      )
                     )}
                   </div>
                 </div>
@@ -314,50 +336,50 @@ export function ProviderAdminReportsPage() {
               </button>
             </div>
 
-            {workerReports.filter((wr) => wr.reportRef === submittingFor.id).length > 0 && (
-              <div>
-                <label htmlFor="ar-wr-pick" className="block text-xs font-semibold">
-                  Import from worker completion report (optional)
-                </label>
-                <select
-                  id="ar-wr-pick"
-                  value={selectedWorkerReportId}
-                  onChange={(e) => handleWorkerReportPick(e.target.value)}
-                  className="input mt-1 text-sm"
-                >
-                  <option value="">Write custom summary</option>
-                  {workerReports
-                    .filter((wr) => wr.reportRef === submittingFor.id)
-                    .map((wr) => (
-                      <option key={wr.id} value={wr.id}>
-                        {wr.id} · {wr.workerName} ({wr.status.replace("_", " ")})
-                      </option>
-                    ))}
-                </select>
-              </div>
-            )}
+            <div>
+              <label htmlFor="ar-wr-pick" className="block text-xs font-semibold">
+                Approved worker completion report <span className="text-alert">*</span>
+              </label>
+              <select
+                id="ar-wr-pick"
+                value={selectedWorkerReportId}
+                onChange={(e) => handleWorkerReportPick(e.target.value)}
+                className="input mt-1 text-sm"
+              >
+                {workerReports
+                  .filter((wr) => wr.reportRef === submittingFor.id && wr.status === "approved")
+                  .map((wr) => (
+                    <option key={wr.id} value={wr.id}>
+                      {wr.id} · {wr.workerName} (Approved)
+                    </option>
+                  ))}
+              </select>
+            </div>
 
             <div>
               <label htmlFor="ar-summary" className="block text-sm font-semibold">
-                Action taken / resolution summary <span className="text-alert">*</span>
+                Resolution summary for City Administration <span className="text-alert">*</span>
               </label>
               <textarea
                 id="ar-summary"
                 rows={4}
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
-                placeholder="Describe the verified repair completed by your team (at least 10 characters)..."
+                placeholder="Approved worker completion summary..."
                 className="input mt-1 text-sm"
               />
             </div>
 
-            <PhotoUpload
-              id="ar-photo"
-              label="Final repair photo"
-              hint="Optional if importing a photo from the selected worker completion report."
-              value={evidence}
-              onChange={setEvidence}
-            />
+            {(() => {
+              const selectedWr = workerReports.find((wr) => wr.id === selectedWorkerReportId);
+              const firstPhoto = selectedWr?.images[0];
+              return firstPhoto ? (
+                <p className="rounded-lg border border-civic/30 bg-civic-soft/40 px-3 py-2 text-xs text-ink">
+                  Worker evidence photo attached:{" "}
+                  <span className="font-semibold">{firstPhoto.name}</span>
+                </p>
+              ) : null;
+            })()}
 
             {formError && (
               <Alert tone="error" role="alert">
@@ -374,7 +396,7 @@ export function ProviderAdminReportsPage() {
                 Cancel
               </button>
               <button type="submit" disabled={busy} className="btn btn-primary btn-sm">
-                {busy ? "Submitting..." : "Submit to admin"}
+                {busy ? "Sending..." : "Send approved report to admin"}
               </button>
             </div>
           </form>

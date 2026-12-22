@@ -4,6 +4,7 @@ import {
   changeOwnPassword,
   getSession,
   getWorkerDashboard,
+  isLiveBackendEnabled,
   markAllWorkerNotificationsRead,
   markWorkerNotificationRead,
   updateWorkerProfile,
@@ -11,7 +12,7 @@ import {
 } from "../api/client";
 import { Icon } from "../components/icons";
 import StatCard from "../components/StatCard";
-import { Alert, PageHeader, ToastList, ToastMessage } from "../components/ui";
+import { Alert, LoadingState, PageHeader, ToastList, ToastMessage } from "../components/ui";
 import { areaMapSearchLink, directionsLink, googleMapsDirectionsLink, mapLink } from "../mapLinks";
 import type { WorkerDashboardData, WorkerDutyStatus, WorkerTask, WorkerTaskStatus } from "../types";
 import { usePageTitle } from "../usePageTitle";
@@ -164,12 +165,12 @@ export default function WorkerDashboard() {
   };
 
   if (loading || !data) {
-    return <p className="text-muted">{t("Loading...")}</p>;
+    return <LoadingState label={t("Loading worker dashboard...")} />;
   }
 
   const currentDuty: WorkerDutyStatus = data.profile.availability ?? session.availability ?? "on_duty";
-  const currentShift = data.profile.shift || session.shift || "Day (08:00 – 17:00)";
-  const currentKebele = data.profile.kebele || session.kebele || "Unassigned";
+  const currentShift = data.profile.shift || session.shift || (isLiveBackendEnabled() ? t("No shift assigned") : "Day (08:00 – 17:00)");
+  const currentKebele = data.profile.kebele || session.kebele || t("No area assigned");
 
   const tasks = data.tasks.filter((task) => {
     if (filter === "pending" && task.status !== "pending") return false;
@@ -300,26 +301,31 @@ export default function WorkerDashboard() {
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
           hero
+          icon="briefcase"
           label={t("Assigned tasks")}
           value={String(data.stats.assigned)}
           hint={t("Total tasks assigned to you")}
         />
         <StatCard
+          icon="clock"
           label={t("Pending tasks")}
           value={String(data.stats.pending)}
           hint={t("Waiting to be started")}
         />
         <StatCard
+          icon="chart"
           label={t("In-progress tasks")}
           value={String(data.stats.inProgress)}
           hint={t("Currently active work")}
         />
         <StatCard
+          icon="checkCircle"
           label={t("Completed tasks")}
           value={String(data.stats.completed)}
           hint={t("Finished assignments")}
         />
         <StatCard
+          icon="alertTriangle"
           label={t("Overdue tasks")}
           value={String(data.stats.overdue)}
           hint={t("Past due date")}

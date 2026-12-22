@@ -9,11 +9,14 @@ import {
 } from "../../api/client";
 import { Icon } from "../../components/icons";
 import StatCard from "../../components/StatCard";
-import { Alert, PageHeader, StatusPill, ToastList, ToastMessage } from "../../components/ui";
+import { Alert, LoadingState, PageHeader, StatusPill, ToastList, ToastMessage } from "../../components/ui";
 import type { Report, WorkerDutyStatus, WorkerTask, WorkerWithStats } from "../../types";
 import { usePageTitle } from "../../usePageTitle";
 import { AvailabilityBadge, ReportStatusBadge } from "../../worker/components/StatusBadge";
 import {
+  computeIssueProgress,
+  getTaskProgressDisplay,
+  getWorkerActiveIssueMap,
   listOrgWorkerCompletionReports,
   listProviderNotifications,
   type ProviderNotificationItem,
@@ -105,7 +108,7 @@ export function ProviderOverviewPage() {
   }
 
   if (loading) {
-    return <p className="text-muted">Loading provider dashboard...</p>;
+    return <LoadingState label="Loading provider dashboard..." />;
   }
 
   const activeWorkers = workers.filter((w) => w.isActive !== false);
@@ -125,11 +128,33 @@ export function ProviderOverviewPage() {
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
 
   const inProgressTasks = tasks.filter((t) => t.status === "in_progress").length;
-  const completedTasks = tasks.filter((t) => t.status === "completed").length;
-  const reportResolutionPct =
-    reports.length > 0 ? Math.round(((closedReports + submittedToAdmin) / reports.length) * 100) : 0;
+  const approvedOrDoneTasks = tasks.filter(
+    (t) => getTaskProgressDisplay(t, workerReports).percent === 100 && !workerReports.some((wr) => wr.taskId === t.id && (wr.status === "submitted" || wr.status === "under_review"))
+  ).length;
   const taskCompletionPct =
-    tasks.length > 0 ? Math.round((completedTasks / tasks.length) * 100) : 0;
+    tasks.length > 0
+      ? Math.round(
+          tasks.reduce((sum, t) => sum + getTaskProgressDisplay(t, workerReports).percent, 0) /
+            tasks.length
+        )
+      : 0;
+  const activeIssueByWorker = getWorkerActiveIssueMap(tasks, reports, workerReports);
+  const taskByReportRef = new Map<string, WorkerTask>();
+  for (const t of tasks) {
+    const ref = t.reportRef?.trim();
+    if (ref && ref !== "Direct Assignment" && !taskByReportRef.has(ref)) {
+      taskByReportRef.set(ref, t);
+    }
+  }
+  const reportResolutionPct =
+    reports.length > 0
+      ? Math.round(
+          reports.reduce(
+            (sum, r) => sum + computeIssueProgress(r, taskByReportRef.get(r.id), workerReports).percent,
+            0
+          ) / reports.length
+        )
+      : 0;
 
   const filteredWorkers = workers.filter((w) => {
     const duty = w.availability ?? "on_duty";
@@ -206,18 +231,21 @@ export function ProviderOverviewPage() {
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard
           hero
+          icon="clipboard"
           label="Citizen reports"
           value={String(reports.length)}
           hint={`${citizenToWork.length} active · ${closedReports} closed`}
           to="/staff"
         />
         <StatCard
+          icon="users"
           label="Workers on duty"
           value={`${onDutyCount}/${activeWorkers.length}`}
           hint="On duty or in field now"
           to="/staff/provider/workers"
         />
         <StatCard
+          icon="briefcase"
           label="Assigned tasks"
           value={String(tasks.length)}
           hint={`${overdueTasks} overdue`}
@@ -225,12 +253,14 @@ export function ProviderOverviewPage() {
           to="/staff/provider/tasks"
         />
         <StatCard
+          icon="checkCircle"
           label="Worker reports"
           value={String(pendingReviewReports.length)}
           hint={`${workerReports.length} total · awaiting review`}
           to="/staff/provider/worker-reports"
         />
         <StatCard
+          icon="arrowUpRight"
           label="Submitted to admin"
           value={String(submittedToAdmin)}
           hint={`${returnedByAdmin} returned`}
@@ -238,6 +268,7 @@ export function ProviderOverviewPage() {
           to="/staff/provider/admin-reports"
         />
         <StatCard
+          icon="bell"
           label="Notifications"
           value={String(unreadNotifs)}
           hint="Unread alerts"
@@ -278,7 +309,7 @@ export function ProviderOverviewPage() {
             <div className="flex items-center justify-between text-xs font-semibold">
               <span className="text-white/85">Field Task Completion</span>
               <span>
-                {completedTasks}/{tasks.length} ({taskCompletionPct}%)
+                {approvedOrDoneTasks}/{tasks.length} approved · {taskCompletionPct}% avg
               </span>
             </div>
             <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/20">
@@ -291,9 +322,9 @@ export function ProviderOverviewPage() {
 
           <div className="rounded-xl bg-black/15 p-4">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="text-white/85">Citizen Reports Handled / Submitted</span>
+              <span className="text-white/85">Citizen Issue Pipeline Progress</span>
               <span>
-                {closedReports + submittedToAdmin}/{reports.length} ({reportResolutionPct}%)
+                {closedReports + submittedToAdmin}/{reports.length} sent/closed · {reportResolutionPct}% avg
               </span>
             </div>
             <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/20">
@@ -397,7 +428,7 @@ export function ProviderOverviewPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-xs font-medium text-ink">
-                        {w.shift || "Day (08:00 – 17:00)"}
+                        {w.shift || "No shift assigned"}
                       </td>
                       <td className="px-4 py-3 text-xs text-ink">
                         {w.kebele ? (
@@ -410,25 +441,49 @@ export function ProviderOverviewPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        <div className="min-w-28">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold">{activeLoad} active</span>
-                            <span className="text-muted">{w.completedTasksCount} done</span>
-                          </div>
-                          {totalAssigned > 0 && (
-                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-paper">
-                              <div
-                                className="h-full rounded-full bg-civic transition-all duration-300"
-                                style={{ width: `${workerPct}%` }}
-                              />
+                        {(() => {
+                          const activeIssue = activeIssueByWorker.get(w.id);
+                          const activeProgress = activeIssue
+                            ? getTaskProgressDisplay(activeIssue, workerReports)
+                            : null;
+                          return (
+                            <div className="min-w-32">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold">
+                                  {activeIssue ? `Issue ${activeIssue.reportRef}` : `${activeLoad} active`}
+                                </span>
+                                <span className="text-muted">
+                                  {activeProgress ? `${activeProgress.percent}%` : `${w.completedTasksCount} done`}
+                                </span>
+                              </div>
+                              {activeProgress ? (
+                                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-line">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-300 ${activeProgress.barClass}`}
+                                    style={{ width: `${activeProgress.percent}%` }}
+                                  />
+                                </div>
+                              ) : totalAssigned > 0 ? (
+                                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-paper">
+                                  <div
+                                    className="h-full rounded-full bg-civic transition-all duration-300"
+                                    style={{ width: `${workerPct}%` }}
+                                  />
+                                </div>
+                              ) : null}
+                              {activeProgress && (
+                                <span className="mt-1 inline-block text-[11px] text-muted">
+                                  {activeProgress.label}
+                                </span>
+                              )}
+                              {w.overdueTasksCount > 0 && (
+                                <span className="mt-1 block font-semibold text-alert">
+                                  ({w.overdueTasksCount} overdue)
+                                </span>
+                              )}
                             </div>
-                          )}
-                          {w.overdueTasksCount > 0 && (
-                            <span className="mt-1 inline-block font-semibold text-alert">
-                              ({w.overdueTasksCount} overdue)
-                            </span>
-                          )}
-                        </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-2">
@@ -534,28 +589,71 @@ export function ProviderOverviewPage() {
             </p>
           ) : (
             <ul className="mt-4 grid gap-3">
-              {citizenToWork.slice(0, 4).map((r) => (
-                <li
-                  key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper p-4"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="font-mono text-xs font-bold text-civic">{r.id}</p>
-                      <span className="text-xs text-muted">· {r.area}</span>
+              {citizenToWork.slice(0, 4).map((r) => {
+                const assignedTask = taskByReportRef.get(r.id);
+                const progress = computeIssueProgress(r, assignedTask, workerReports);
+                const matchingWrs = workerReports.filter((wr) => wr.reportRef === r.id);
+                const reviewWr = matchingWrs.find(
+                  (wr) => wr.status === "submitted" || wr.status === "under_review"
+                );
+                const approvedWr = matchingWrs.find((wr) => wr.status === "approved");
+                return (
+                  <li
+                    key={r.id}
+                    className="rounded-xl border border-line bg-paper p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-mono text-xs font-bold text-civic">{r.id}</p>
+                          <span className="text-xs text-muted">· {r.area}</span>
+                          {assignedTask && (
+                            <span className="text-xs font-medium text-ink">
+                              · {assignedTask.assignedToName} (1-to-1)
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 truncate text-sm font-semibold text-ink">
+                          {r.description}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusPill status={r.status} />
+                        {reviewWr ? (
+                          <Link
+                            to={`/staff/provider/worker-reports/${reviewWr.id}`}
+                            className="btn btn-primary btn-sm"
+                          >
+                            Review report
+                          </Link>
+                        ) : approvedWr ? (
+                          <Link to={`/staff/report/${r.id}`} className="btn btn-primary btn-sm">
+                            Send to admin
+                          </Link>
+                        ) : (
+                          <Link to={`/staff/report/${r.id}`} className="btn btn-secondary btn-sm">
+                            {assignedTask ? "View progress" : "Assign worker"}
+                          </Link>
+                        )}
+                      </div>
                     </div>
-                    <p className="mt-0.5 truncate text-sm font-semibold text-ink">
-                      {r.description}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <StatusPill status={r.status} />
-                    <Link to={`/staff/report/${r.id}`} className="btn btn-secondary btn-sm">
-                      Assign / Submit
-                    </Link>
-                  </div>
-                </li>
-              ))}
+                    <div className="mt-3">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className={`pill ${progress.badgeClass}`}>{progress.label}</span>
+                        <span className="font-bold text-ink">
+                          Step {progress.step}/{progress.totalSteps} · {progress.percent}%
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${progress.barClass}`}
+                          style={{ width: `${progress.percent}%` }}
+                        />
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

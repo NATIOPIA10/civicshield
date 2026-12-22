@@ -540,5 +540,8 @@
   "{{pending}} pending · {{done}} completed": "{{pending}} pending · {{done}} completed",
   "{{pending}} pending, {{inProgress}} in progress, {{completed}} completed": "{{pending}} pending, {{inProgress}} in progress, {{completed}} completed",
   "{{percent}}% of reports closed": "{{percent}}% of reports closed",
-  "{{position}} · {{organization}}": "{{position}} · {{organization}}"
+  "{{position}} · {{organization}}": "{{position}} · {{organization}}",
+  "Hide description from the public page": "Hide description from the public page",
+  "Hide location description from the public page": "Hide location description from the public page",
+  "Descriptions, location details, photos, exact map pins, and repair evidence are private by default. After privacy review, uncheck only the items approved for public display.": "Descriptions, location details, photos, exact map pins, and repair evidence are private by default. After privacy review, uncheck only the items approved for public display."
 }

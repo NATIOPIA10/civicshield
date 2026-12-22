@@ -1,12 +1,21 @@
 /**
  * Single API layer. Screens import ONLY from here.
  *
- * When VITE_API_URL is configured (e.g. http://localhost:8000/api), Phase 1 auth,
- * organizations, staff/worker management, tasks, notifications, password resets,
- * and audit logs communicate with the Django REST Framework backend.
- * Otherwise it runs an in-browser mock (localStorage/sessionStorage) for local
- * prototype preview and automated frontend tests.
+ * When VITE_API_URL is configured (e.g. http://localhost:8000/api), staff and
+ * workflow screens communicate with Django. Citizen report APIs use
+ * VITE_PUBLIC_API_URL (or VITE_API_URL), and default to the same-origin /api
+ * proxy during local development. Other unimplemented portal features retain
+ * their local prototype behavior.
  */
+import {
+  formatEthiopianPhone,
+  validateEmailAddress,
+  validateEthiopianPhone,
+  validateFullName,
+  validateStrongPassword,
+  validateUniqueUsername,
+} from "../accountValidation";
+import { WORKER_STORAGE_KEYS } from "../worker/utils/storage";
 import { CATEGORIES, ORGS } from "../types";
 import type {
   AdminWorkersSummary,
@@ -39,9 +48,18 @@ import type {
 } from "../types";
 
 const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? "").replace(/\/+$/, "");
+const PUBLIC_API_BASE = (
+  (import.meta.env.VITE_PUBLIC_API_URL as string | undefined)?.trim()
+  || API_BASE
+  || (import.meta.env.DEV ? "/api" : "")
+).replace(/\/+$/, "");
 
 export function isLiveBackendEnabled(): boolean {
   return Boolean(API_BASE);
+}
+
+export function isPublicBackendEnabled(): boolean {
+  return Boolean(PUBLIC_API_BASE);
 }
 
 const KEY = "civicshield.mock.reports.v1";
@@ -97,6 +115,7 @@ function saveRememberedUsername(username: string, remember: boolean) {
 interface ApiErrorPayload {
   code?: string;
   message?: string;
+  detail?: string;
   fields?: Record<string, string>;
 }
 
@@ -126,6 +145,9 @@ async function refreshLiveAccessToken(): Promise<boolean> {
         phone: data.user.phone,
         position: data.user.position,
         mustChangePassword: data.user.mustChangePassword,
+        availability: data.user.availability,
+        shift: data.user.shift,
+        kebele: data.user.kebele,
       });
     }
     return true;
@@ -180,13 +202,69 @@ async function apiRequest<T>(
     status: res.status,
     error: {
       code: errPayload.code,
-      message: errPayload.message || "Request failed.",
+      message: errPayload.message || errPayload.detail || "Request failed.",
       fields: errPayload.fields,
     },
   };
 }
 
-/* ---------------- Citizen reports (mock until Phase 2+ backend endpoints exist) ---------------- */
+/* ---------------- Citizen reports ---------------- */
+
+export const REPORT_SUBMISSION_FAILURE_MESSAGE =
+  "Your report could not be submitted. Please review the details and try again.";
+
+export class ReportSubmissionError extends Error {
+  constructor(
+    message: string,
+    readonly fields?: Record<string, string>,
+  ) {
+    super(message);
+    this.name = "ReportSubmissionError";
+  }
+}
+
+function publicApiUrl(path: string): string {
+  const apiRoot = PUBLIC_API_BASE.endsWith("/api")
+    ? PUBLIC_API_BASE.slice(0, -4)
+    : PUBLIC_API_BASE;
+  return `${apiRoot}${path}`;
+}
+
+function reportError(fields: Record<string, string>): ReportSubmissionError {
+  return new ReportSubmissionError(REPORT_SUBMISSION_FAILURE_MESSAGE, fields);
+}
+
+async function publicJsonRequest<T>(
+  path: string,
+  body: unknown,
+): Promise<
+  | { ok: true; data: T; status: number }
+  | { ok: false; status: number; error: ApiErrorPayload }
+> {
+  let response: Response;
+  try {
+    response = await fetch(publicApiUrl(path), {
+      method: "POST",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Could not connect to CivicShield. Check your connection and try again.");
+  }
+  const parsed = await response.json().catch(() => null) as ApiErrorPayload | null;
+  if (response.ok) {
+    return { ok: true, data: parsed as T, status: response.status };
+  }
+  return {
+    ok: false,
+    status: response.status,
+    error: {
+      message: parsed?.message || parsed?.detail || "Request failed.",
+      fields: parsed?.fields,
+    },
+  };
+}
 
 const PUBLIC_LABEL: Record<Status, string> = {
   submitted: "Received",
@@ -264,26 +342,43 @@ function save(reports: Report[]) {
 
 function makeTrackingCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const pick = () => Array.from({ length: 4 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
-  return `${pick()}-${pick()}`;
+  const values = new Uint8Array(8);
+  crypto.getRandomValues(values);
+  const pick = (start: number) => Array.from(values.slice(start, start + 4), (value) => alphabet[value % alphabet.length]).join("");
+  return `${pick(0)}-${pick(4)}`;
 }
 
 function toPublic(r: Report): PublicReportView {
-  const timeline: { label: string; at: string }[] = [];
+  const timeline: PublicReportView["timeline"] = [];
   for (const e of r.history) {
     const label = PUBLIC_LABEL[e.status];
-    if (timeline[timeline.length - 1]?.label !== label) timeline.push({ label, at: e.at });
+    if (timeline[timeline.length - 1]?.label !== label) {
+      timeline.push({
+        status: e.status,
+        label,
+        at: e.at,
+        description: label,
+      });
+    }
   }
+  const lastUpdatedAt = r.history[r.history.length - 1]?.at ?? r.createdAt;
   return {
     id: r.id,
     category: r.category,
-    description: r.description,
-    area: r.area,
+    status: r.status,
+    description: r.hideDescription === false ? r.description : "",
+    area: r.hideArea === false ? r.area : "Dilla City",
     submittedAt: r.createdAt,
+    lastUpdatedAt,
     statusLabel: PUBLIC_LABEL[r.status],
+    organizationName: r.orgId
+      ? loadOrgs().find((organization) => organization.id === r.orgId)?.name ?? null
+      : null,
     isResolved: r.status === "closed",
     timeline,
     resolution: r.status === "closed" ? r.resolution?.summary : undefined,
+    resolutionDate: r.status === "closed" ? r.resolution?.at ?? null : null,
+    evidenceUrl: null,
     categoryChanged: Boolean(r.originalCategory) && r.originalCategory !== r.category,
     feedbackGiven: Boolean(r.feedback),
   };
@@ -295,14 +390,98 @@ function find(reports: Report[], id: string, code: string): Report | undefined {
   );
 }
 
-export async function submitReport(input: NewReportInput): Promise<{ reportId: string; trackingCode: string }> {
+async function createReportOnBackend(
+  input: NewReportInput,
+): Promise<{ reportId: string; trackingCode: string; submittedAt: string }> {
+  const form = new FormData();
+  form.set("category", input.category);
+  form.set("description", input.description);
+  form.set("area", input.area);
+  if (input.lat !== undefined) form.set("lat", String(input.lat));
+  if (input.lng !== undefined) form.set("lng", String(input.lng));
+  if (input.photoFile) {
+    form.set("photo", input.photoFile, input.photoFile.name);
+  } else if (input.photoData) {
+    const photoResponse = await fetch(input.photoData);
+    const photoBlob = await photoResponse.blob();
+    form.set("photo", photoBlob, input.photoName || "report-photo.jpg");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(publicApiUrl("/public/reports"), {
+      method: "POST",
+      credentials: "omit",
+      body: form,
+    });
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      console.error("[CivicShield] Report submission request failed before a response.", error);
+    }
+    throw new ReportSubmissionError(REPORT_SUBMISSION_FAILURE_MESSAGE);
+  }
+
+  const responseText = await response.text();
+  let parsedPayload: unknown = null;
+  if (responseText) {
+    try {
+      parsedPayload = JSON.parse(responseText);
+    } catch {
+      parsedPayload = null;
+    }
+  }
+  const payload = (parsedPayload && typeof parsedPayload === "object" ? parsedPayload : null) as
+    | { reportId?: string; trackingCode?: string; submittedAt?: string; message?: string; detail?: string; [key: string]: unknown }
+    | null;
+  if (!response.ok) {
+    const fieldErrors: Record<string, string> = {};
+    if (payload) {
+      for (const [key, value] of Object.entries(payload)) {
+        if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+          fieldErrors[key] = value.join(" ");
+        }
+      }
+    }
+    if (import.meta.env.DEV) {
+      console.error("[CivicShield] Report submission API error.", {
+        status: response.status,
+        statusText: response.statusText,
+        contentType: response.headers.get("content-type"),
+        message: payload?.message,
+        detail: payload?.detail,
+        fields: fieldErrors,
+      });
+    }
+    throw reportError(fieldErrors);
+  }
+
+  if (!payload?.reportId || !payload.trackingCode || !payload.submittedAt || Number.isNaN(Date.parse(payload.submittedAt))) {
+    throw new ReportSubmissionError(REPORT_SUBMISSION_FAILURE_MESSAGE);
+  }
+  return {
+    reportId: payload.reportId,
+    trackingCode: payload.trackingCode,
+    submittedAt: payload.submittedAt,
+  };
+}
+
+export async function submitReport(input: NewReportInput): Promise<{ reportId: string; trackingCode: string; submittedAt: string }> {
+  if (API_BASE) return createReportOnBackend(input);
+
   await wait(300);
   const reports = load();
+  const mockInput = { ...input };
+  delete mockInput.photoFile;
   const id = `CS-${new Date().getFullYear()}-${String(reports.length + 1).padStart(4, "0")}`;
   const now = new Date().toISOString();
   const report: Report = {
-    ...input,
+    ...mockInput,
     originalCategory: input.category,
+    hidePhoto: true,
+    hideLocation: true,
+    hideDescription: true,
+    hideArea: true,
+    hideEvidence: true,
     id,
     trackingCode: makeTrackingCode(),
     status: "submitted",
@@ -320,16 +499,66 @@ export async function submitReport(input: NewReportInput): Promise<{ reportId: s
       createdAt: report.createdAt,
     });
   }
-  return { reportId: report.id, trackingCode: report.trackingCode };
+  return { reportId: report.id, trackingCode: report.trackingCode, submittedAt: now };
+}
+
+export async function submitReportToBackend(
+  input: NewReportInput,
+): Promise<{ reportId: string; trackingCode: string; submittedAt: string }> {
+  if (!isPublicBackendEnabled()) {
+    throw new ReportSubmissionError(
+      REPORT_SUBMISSION_FAILURE_MESSAGE,
+    );
+  }
+  return createReportOnBackend(input);
+}
+
+async function trackReportFromApi(id: string, code: string): Promise<PublicReportView | null> {
+  const response = await publicJsonRequest<PublicReportView>("/public/reports/track", { reportId: id, trackingCode: code });
+  if (!response.ok) {
+    if (response.status === 404) return null;
+    throw new Error(response.error.message);
+  }
+  return response.data;
 }
 
 export async function trackReport(id: string, code: string): Promise<PublicReportView | null> {
+  if (API_BASE) {
+    return trackReportFromApi(id, code);
+  }
   await wait();
   const r = find(load(), id, code);
   return r ? toPublic(r) : null;
 }
 
+export async function trackReportFromBackend(
+  id: string,
+  code: string,
+): Promise<PublicReportView | null> {
+  if (!isPublicBackendEnabled()) {
+    throw new Error(
+      "Report tracking is unavailable because the CivicShield API is not configured.",
+    );
+  }
+  return trackReportFromApi(id, code);
+}
+
+async function submitFeedbackToApi(
+  id: string,
+  code: string,
+  rating: number,
+  comment?: string,
+): Promise<boolean> {
+  const response = await publicJsonRequest<void>("/public/reports/feedback", { reportId: id, trackingCode: code, rating, comment });
+  if (response.ok) return true;
+  if (response.status === 404 || response.status === 409) return false;
+  throw new Error(response.error.message);
+}
+
 export async function submitFeedback(id: string, code: string, rating: number, comment?: string): Promise<boolean> {
+  if (API_BASE) {
+    return submitFeedbackToApi(id, code, rating, comment);
+  }
   await wait();
   const reports = load();
   const r = find(reports, id, code);
@@ -337,6 +566,20 @@ export async function submitFeedback(id: string, code: string, rating: number, c
   r.feedback = { rating, comment: comment?.trim() || undefined, at: new Date().toISOString() };
   save(reports);
   return true;
+}
+
+export async function submitFeedbackToBackend(
+  id: string,
+  code: string,
+  rating: number,
+  comment?: string,
+): Promise<boolean> {
+  if (!isPublicBackendEnabled()) {
+    throw new Error(
+      "Feedback is unavailable because the CivicShield API is not configured.",
+    );
+  }
+  return submitFeedbackToApi(id, code, rating, comment);
 }
 
 const categoryName = (id: CategoryId) => CATEGORIES.find((c) => c.id === id)?.label ?? id;
@@ -401,6 +644,9 @@ export async function restoreSession(): Promise<StaffSession | null> {
         phone: res.data.phone,
         position: res.data.position,
         mustChangePassword: res.data.mustChangePassword,
+        availability: res.data.availability,
+        shift: res.data.shift,
+        kebele: res.data.kebele,
       };
       setSession(s);
       return s;
@@ -414,16 +660,29 @@ export async function restoreSession(): Promise<StaffSession | null> {
 
 function visible(s: StaffSession, r: Report) {
   if (s.role === "worker") return false;
-  return s.role === "admin" || r.orgId === s.orgId;
+  if (s.role === "admin") return true;
+  if (!s.orgId || !r.orgId || r.orgId !== s.orgId) return false;
+  const org = loadOrgs().find((o) => o.id === s.orgId);
+  if (!org) return false;
+  return r.category === org.category;
 }
 
 export async function listStaffReports(s: StaffSession): Promise<Report[]> {
+  if (API_BASE) {
+    const res = await apiRequest<Report[]>("/staff/reports");
+    if (!res.ok) return [];
+    return res.data;
+  }
   await wait(150);
   if (s.role === "worker") return [];
   return load().filter((r) => visible(s, r)).reverse();
 }
 
 export async function getStaffReport(s: StaffSession, id: string): Promise<Report | null> {
+  if (API_BASE) {
+    const res = await apiRequest<Report>(`/staff/reports/${encodeURIComponent(id)}`);
+    return res.ok ? res.data : null;
+  }
   await wait(120);
   if (s.role === "worker") return null;
   const r = load().find((x) => x.id === id);
@@ -439,13 +698,21 @@ const RULES: Record<StaffAction["type"], { role: "admin" | "provider" | "both"; 
   submit_resolution: { role: "provider", from: ["in_progress", "returned"], to: "resolution_submitted" },
   approve: { role: "admin", from: ["resolution_submitted"], to: "closed" },
   return: { role: "admin", from: ["resolution_submitted"], to: "returned" },
-  set_visibility: { role: "admin", from: ["submitted", "under_review", "incomplete", "duplicate", "assigned", "in_progress", "resolution_submitted", "returned", "closed"] },
+  set_visibility: { role: "admin", from: ["under_review", "assigned", "in_progress", "resolution_submitted", "returned", "closed"] },
   change_category: { role: "admin", from: ["submitted", "under_review", "assigned", "in_progress", "returned"] },
   reassign: { role: "admin", from: ["assigned", "in_progress", "returned"], to: "assigned" },
   note: { role: "both", from: ["submitted", "under_review", "incomplete", "duplicate", "assigned", "in_progress", "resolution_submitted", "returned", "closed"] },
 };
 
 export async function staffAction(s: StaffSession, id: string, a: StaffAction): Promise<Report | string> {
+  if (API_BASE) {
+    const res = await apiRequest<Report>(`/staff/reports/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(a),
+    });
+    if (res.ok) return res.data;
+    return res.error.message || "The action could not be completed.";
+  }
   await wait(150);
   if (s.role === "worker") return "Your role cannot do this.";
   const reports = load();
@@ -479,10 +746,20 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
   } else if (a.type === "set_visibility") {
     r.hidePhoto = a.hidePhoto;
     r.hideLocation = a.hideLocation;
+    r.hideDescription = a.hideDescription ?? r.hideDescription ?? true;
+    r.hideArea = a.hideArea ?? r.hideArea ?? true;
     if (a.hideEvidence !== undefined) r.hideEvidence = a.hideEvidence;
     r.notes.push({
       by: s.name,
-      text: `Public visibility changed: photo ${a.hidePhoto ? "hidden" : "shown"}, location ${a.hideLocation ? "hidden" : "shown"}${a.hideEvidence === undefined ? "" : `, repair photo ${a.hideEvidence ? "hidden" : "shown"}`}.`,
+      text: `Public visibility changed: description ${r.hideDescription ? "hidden" : "shown"}, location description ${r.hideArea ? "hidden" : "shown"}, photo ${a.hidePhoto ? "hidden" : "shown"}, exact map pin ${a.hideLocation ? "hidden" : "shown"}${a.hideEvidence === undefined ? "" : `, repair photo ${a.hideEvidence ? "hidden" : "shown"}`}.`,
+      at: now,
+    });
+  } else if (a.type === "mark_incomplete" || a.type === "mark_duplicate") {
+    r.status = rule.to!;
+    r.history.push({ status: r.status, at: now });
+    r.notes.push({
+      by: s.name,
+      text: `${a.type === "mark_incomplete" ? "Marked incomplete" : "Marked duplicate"}. Reason: ${a.reason.trim()}`,
       at: now,
     });
   } else {
@@ -504,6 +781,30 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
     }
     if (a.type === "submit_resolution") {
       if (a.summary.trim().length < 10) return "Describe the action taken (at least 10 characters).";
+      if (!API_BASE) {
+        const orgWorkerIds = new Set(
+          loadUsers()
+            .filter((u) => u.role === "worker" && u.orgId === s.orgId)
+            .map((u) => u.id)
+        );
+        let workerReports: Array<{ workerId?: string; reportRef?: string; status?: string }> = [];
+        try {
+          const raw = localStorage.getItem(WORKER_STORAGE_KEYS.REPORTS);
+          const parsed = raw ? JSON.parse(raw) : [];
+          workerReports = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          workerReports = [];
+        }
+        const hasApprovedWorkerReport = workerReports.some(
+          (wr) =>
+            wr.reportRef === r.id &&
+            wr.status === "approved" &&
+            Boolean(wr.workerId && orgWorkerIds.has(wr.workerId))
+        );
+        if (!hasApprovedWorkerReport) {
+          return "A field worker must submit the solved issue report and you must approve it before sending to City Administration.";
+        }
+      }
       r.resolution = { summary: a.summary.trim(), evidenceName: a.evidenceName, evidenceData: a.evidenceData, at: now };
     }
     if (a.type === "return") {
@@ -518,6 +819,11 @@ export async function staffAction(s: StaffSession, id: string, a: StaffAction): 
 }
 
 export async function listAllReportsForDashboard(s: StaffSession): Promise<Report[]> {
+  if (API_BASE) {
+    const res = await apiRequest<Report[]>("/staff/reports");
+    if (!res.ok) throw new Error(res.error.message || "Could not load reports.");
+    return res.data;
+  }
   await wait(150);
   return s.role === "admin" ? load() : [];
 }
@@ -565,14 +871,7 @@ export async function devSeedDemoReports(): Promise<void> {
 
 /* ---------------- Phase 1 Mock Store (Organizations, Users, Workers, Tasks, Notifications, Audit) ---------------- */
 
-type StoredUser = StaffUser & { passwordHash: string; storedPassword?: string };
-
-const LEGACY_ORG_RENAMES: Record<string, string> = {
-  "Electric utility (sample)": "Dilla Electric Utility",
-  "Water utility (sample)": "Dilla Water Utility",
-  "Telecom provider (sample)": "Dilla Telecom Office",
-  "Roads and construction office (sample)": "Dilla Roads & Construction Office",
-};
+type StoredUser = StaffUser & { passwordHash: string; password?: string; storedPassword?: string };
 
 function mockHashPassword(raw: string): string {
   // Deterministic non-plaintext digest for browser mock only. Real backend uses Django PBKDF2.
@@ -592,20 +891,7 @@ function checkMockPassword(user: StoredUser & { password?: string }, candidate: 
 function loadOrgs(): Organization[] {
   try {
     const raw = localStorage.getItem(ORG_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Organization[];
-      let changed = false;
-      const upgraded = parsed.map((o) => {
-        const renamed = LEGACY_ORG_RENAMES[o.name];
-        if (renamed) {
-          changed = true;
-          return { ...o, name: renamed };
-        }
-        return o;
-      });
-      if (changed) localStorage.setItem(ORG_KEY, JSON.stringify(upgraded));
-      return upgraded;
-    }
+    if (raw) return JSON.parse(raw) as Organization[];
   } catch {
     /* use defaults */
   }
@@ -613,54 +899,8 @@ function loadOrgs(): Organization[] {
   return [...ORGS];
 }
 
-function loadUsers(): StoredUser[] {
-  try {
-    const raw = localStorage.getItem(USER_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as (StoredUser & { password?: string })[];
-      let migrated = false;
-      const normalized = parsed.map((u) => {
-        const upgradedName = LEGACY_ORG_RENAMES[u.name] ?? u.name;
-        if (upgradedName !== u.name) migrated = true;
-
-        const hash = u.passwordHash || (u.password ? mockHashPassword(u.password) : "");
-        let storedPassword = u.storedPassword ?? u.password;
-        if (!storedPassword) {
-          if (hash === mockHashPassword("admin12345")) storedPassword = "admin12345";
-          else if (hash === mockHashPassword("provider12345")) storedPassword = "provider12345";
-        }
-        if (storedPassword !== u.storedPassword) migrated = true;
-
-        const next: StoredUser = {
-          id: u.id,
-          name: upgradedName,
-          username: u.username,
-          email: u.email ?? "",
-          phone: u.phone ?? "",
-          position: u.position ?? "",
-          role: u.role,
-          orgId: u.orgId,
-          availability: u.availability ?? (u.role === "worker" ? "on_duty" : undefined),
-          shift: u.shift ?? (u.role === "worker" ? "Day (08:00 – 17:00)" : undefined),
-          kebele: u.kebele ?? "",
-          isActive: u.isActive ?? true,
-          mustChangePassword: u.mustChangePassword ?? false,
-          createdAt: u.createdAt ?? new Date().toISOString(),
-          lastLogin: u.lastLogin ?? null,
-          passwordHash: hash,
-          storedPassword,
-        };
-        if (u.password || u.isActive === undefined) migrated = true;
-        return next;
-      });
-      if (migrated) saveUsers(normalized);
-      return normalized;
-    }
-  } catch {
-    /* use defaults */
-  }
-  const now = new Date().toISOString();
-  const seedUsers: StoredUser[] = [
+function buildSeedUsers(now: string): StoredUser[] {
+  return [
     {
       id: "u-admin",
       name: "City administrator",
@@ -673,7 +913,6 @@ function loadUsers(): StoredUser[] {
       createdAt: now,
       lastLogin: null,
       passwordHash: mockHashPassword("admin12345"),
-      storedPassword: "admin12345",
     },
     ...ORGS.map((o) => ({
       id: `u-${o.id}`,
@@ -688,9 +927,65 @@ function loadUsers(): StoredUser[] {
       createdAt: now,
       lastLogin: null,
       passwordHash: mockHashPassword("provider12345"),
-      storedPassword: "provider12345",
     })),
   ];
+}
+
+function loadUsers(): StoredUser[] {
+  const now = new Date().toISOString();
+  const seedUsers = buildSeedUsers(now);
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as (StoredUser & { password?: string })[];
+      if (Array.isArray(parsed)) {
+        let migrated = false;
+        const seedByUsername = new Map(seedUsers.map((s) => [s.username.toLowerCase(), s]));
+        const normalized = parsed.map((u) => {
+          const seedMatch = seedByUsername.get((u.username ?? "").toLowerCase());
+          const passwordHash =
+            u.passwordHash ||
+            (u.password ? mockHashPassword(u.password) : "") ||
+            seedMatch?.passwordHash ||
+            "";
+          if (!u.passwordHash && passwordHash) migrated = true;
+          const next: StoredUser = {
+            id: u.id,
+            name: u.name,
+            username: u.username,
+            email: u.email ?? "",
+            phone: u.phone ?? "",
+            position: u.position ?? "",
+            role: u.role,
+            orgId: u.orgId,
+            availability: u.availability ?? (u.role === "worker" ? "on_duty" : undefined),
+            shift: u.shift ?? (u.role === "worker" ? "Day (08:00 – 17:00)" : undefined),
+            kebele: u.kebele ?? "",
+            isActive: u.isActive ?? true,
+            mustChangePassword: u.mustChangePassword ?? false,
+            createdAt: u.createdAt ?? now,
+            lastLogin: u.lastLogin ?? null,
+            passwordHash,
+          };
+          if (u.password || u.isActive === undefined) migrated = true;
+          return next;
+        });
+
+        const existingUsernames = new Set(normalized.map((u) => u.username.toLowerCase()));
+        for (const seedUser of seedUsers) {
+          if (!existingUsernames.has(seedUser.username.toLowerCase())) {
+            normalized.push(seedUser);
+            migrated = true;
+          }
+        }
+
+        if (migrated) saveUsers(normalized);
+        return normalized;
+      }
+    }
+  } catch {
+    /* use defaults */
+  }
   saveUsers(seedUsers);
   return seedUsers;
 }
@@ -814,16 +1109,50 @@ function recordMockAudit(
   }
 }
 
-function publicUser(u: StoredUser, includePasswordForAdmin = false): StaffUser {
-  const { passwordHash: _p, storedPassword, ...rest } = u;
+function publicUser(u: StoredUser): StaffUser {
+  const { passwordHash: _p, ...rest } = u;
   const orgs = loadOrgs();
   const orgName = rest.orgId ? orgs.find((o) => o.id === rest.orgId)?.name : undefined;
   return {
     ...rest,
     organizationName: orgName,
     isActive: rest.isActive ?? true,
-    ...(includePasswordForAdmin ? { visiblePassword: storedPassword } : {}),
   };
+}
+
+interface StoredWorkerTaskMetaEntry {
+  status?: string;
+  progressPercent?: number;
+  checklist?: Array<{ id?: string; label?: string; done?: boolean }>;
+  updates?: Array<{ note?: string; timestamp?: string; status?: string; progressPercent?: number }>;
+}
+
+interface StoredCompletionReportEntry {
+  id?: string;
+  taskId?: string;
+  workerId?: string;
+  reportRef?: string;
+  status?: string;
+}
+
+function readStoredTaskMetaMap(): Record<string, StoredWorkerTaskMetaEntry> {
+  try {
+    const raw = localStorage.getItem(WORKER_STORAGE_KEYS.TASK_META);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function readStoredCompletionReports(): StoredCompletionReportEntry[] {
+  try {
+    const raw = localStorage.getItem(WORKER_STORAGE_KEYS.REPORTS);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 function computeTaskOverdue(t: WorkerTask): WorkerTask {
@@ -831,6 +1160,73 @@ function computeTaskOverdue(t: WorkerTask): WorkerTask {
     t.status !== "completed" && t.dueDate && new Date(t.dueDate).getTime() < Date.now()
   );
   return { ...t, isOverdue: overdue };
+}
+
+function enrichTaskProgress(
+  t: WorkerTask,
+  metaMap: Record<string, StoredWorkerTaskMetaEntry>,
+  completionReports: StoredCompletionReportEntry[]
+): WorkerTask {
+  const meta = metaMap[t.id];
+  const linkedReport = completionReports.find((r) => r.taskId === t.id);
+
+  let status: WorkerTaskStatus = t.status;
+  if (t.status !== "completed") {
+    if (meta?.status === "completed" || linkedReport?.status === "approved") {
+      status = "completed";
+    } else if (meta?.status === "in_progress" || meta?.status === "on_hold") {
+      status = "in_progress";
+    }
+  }
+
+  const defaultPct = status === "completed" ? 100 : status === "in_progress" ? 35 : 0;
+  const metaPct = typeof meta?.progressPercent === "number" ? meta.progressPercent : undefined;
+  const taskPct = typeof t.progressPercent === "number" ? t.progressPercent : undefined;
+  const progressPercent =
+    status === "completed"
+      ? 100
+      : Math.min(100, Math.max(0, Math.round(metaPct ?? taskPct ?? defaultPct)));
+
+  const latestMetaNote =
+    meta?.updates && meta.updates.length > 0
+      ? [...meta.updates].reverse().find((u) => u.note?.trim())?.note?.trim()
+      : undefined;
+  const checklist =
+    meta?.checklist && meta.checklist.length > 0
+      ? meta.checklist.map((item) => item.label || "").filter(Boolean)
+      : t.checklist;
+
+  return computeTaskOverdue({
+    ...t,
+    status,
+    progressPercent,
+    progressNote: latestMetaNote || t.progressNote || t.completionNotes || "",
+    checklist,
+  });
+}
+
+function isCitizenReportFinal(status?: Status): boolean {
+  return status === "closed" || status === "incomplete" || status === "duplicate";
+}
+
+function findActiveIssueTaskForWorker(
+  workerId: string,
+  tasks: WorkerTask[],
+  reports: Report[],
+  completionReports: StoredCompletionReportEntry[]
+): WorkerTask | undefined {
+  const reportById = new Map(reports.map((r) => [r.id, r]));
+  return tasks.find((t) => {
+    if (t.assignedToId !== workerId) return false;
+    const ref = t.reportRef?.trim();
+    if (!ref || ref === "Direct Assignment") return false;
+    const citizenReport = reportById.get(ref);
+    if (citizenReport && isCitizenReportFinal(citizenReport.status)) return false;
+    const wrApproved = completionReports.some(
+      (wr) => (wr.taskId === t.id || wr.reportRef === ref) && wr.status === "approved"
+    );
+    return !wrApproved;
+  });
 }
 
 function toWorkerWithStats(u: StoredUser, tasks: WorkerTask[]): WorkerWithStats {
@@ -883,6 +1279,9 @@ export async function staffLoginDetailed(
       phone: u.phone,
       position: u.position,
       mustChangePassword: u.mustChangePassword,
+      availability: u.availability,
+      shift: u.shift,
+      kebele: u.kebele,
       rememberMe,
     };
     setSession(session);
@@ -985,7 +1384,6 @@ export async function changeOwnPassword(
     return { ok: false, error: "Current password is incorrect.", fields: { currentPassword: "Current password is incorrect." } };
   }
   user.passwordHash = mockHashPassword(newPassword);
-  user.storedPassword = newPassword;
   user.mustChangePassword = false;
   saveUsers(users);
   const updated: StaffSession = { ...session, mustChangePassword: false };
@@ -1083,8 +1481,14 @@ export async function listStaffUsers(): Promise<StaffUser[]> {
     return res.ok ? res.data : [];
   }
   await wait(80);
-  const isAdmin = getSession()?.role === "admin";
-  return loadUsers().map((u) => publicUser(u, isAdmin));
+  return loadUsers().map(publicUser);
+}
+
+export function isUsernameAvailable(username: string): boolean {
+  const clean = username.trim();
+  if (!clean || /\s/.test(clean)) return false;
+  if (API_BASE) return true; // Verified server-side when live backend is connected.
+  return !loadUsers().some((u) => u.username.toLowerCase() === clean.toLowerCase());
 }
 
 export async function createStaffUser(input: {
@@ -1111,15 +1515,27 @@ export async function createStaffUser(input: {
   await wait(150);
   const users = loadUsers();
   const errors: Record<string, string> = {};
-  if (!input.name.trim()) errors.name = "Enter the person's name.";
-  if (!input.username.trim()) errors.username = "Enter a username.";
-  else if (users.some((u) => u.username.toLowerCase() === input.username.trim().toLowerCase())) errors.username = "This username is already taken.";
-  if (input.password.length < 8) errors.password = "Use at least 8 characters.";
+  const existingUsernames = users.map((u) => u.username);
+  const existingEmails = users.map((u) => u.email ?? "").filter(Boolean);
+  const formattedPhone = formatEthiopianPhone(input.phone ?? "");
+
+  const nameErr = validateFullName(input.name);
+  if (nameErr) errors.name = nameErr;
+
+  const usernameErr = validateUniqueUsername(input.username, existingUsernames);
+  if (usernameErr) errors.username = usernameErr;
+
+  const phoneErr = validateEthiopianPhone(formattedPhone, true);
+  if (phoneErr) errors.phone = phoneErr;
+
+  const emailErr = validateEmailAddress(input.email ?? "", existingEmails, true);
+  if (emailErr) errors.email = emailErr;
+
+  const passwordErr = validateStrongPassword(input.password);
+  if (passwordErr) errors.password = passwordErr;
+
   if ((input.role === "provider" || input.role === "worker") && !loadOrgs().some((o) => o.id === input.orgId)) {
     errors.orgId = "Choose an organization for a service-provider account.";
-  }
-  if (input.email?.trim() && users.some((u) => u.email?.toLowerCase() === input.email!.trim().toLowerCase())) {
-    errors.email = "This email address is already in use.";
   }
   if (Object.keys(errors).length) return errors;
 
@@ -1127,8 +1543,8 @@ export async function createStaffUser(input: {
     id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     name: input.name.trim(),
     username: input.username.trim(),
-    email: input.email?.trim().toLowerCase() ?? "",
-    phone: input.phone?.trim() ?? "",
+    email: input.email!.trim().toLowerCase(),
+    phone: formattedPhone,
     position: input.position?.trim() ?? "",
     role: input.role,
     orgId: input.role === "admin" ? undefined : input.orgId,
@@ -1137,11 +1553,10 @@ export async function createStaffUser(input: {
     createdAt: new Date().toISOString(),
     lastLogin: null,
     passwordHash: mockHashPassword(input.password),
-    storedPassword: input.password,
   };
   saveUsers([...users, user]);
   recordMockAudit(getSession(), "staff_account_created", "user", user.id, { username: user.username, role: user.role });
-  return publicUser(user, getSession()?.role === "admin");
+  return publicUser(user);
 }
 
 /* ---------------- Admin Worker Monitoring & User Management ---------------- */
@@ -1175,13 +1590,13 @@ export async function updateAdminUser(
   const users = loadUsers();
   const target = users.find((u) => u.id === userId);
   if (!target) return "User not found.";
-  const isEditingSelf = target.id === session.id || target.username === session.username;
-  if (patch.isActive === false && isEditingSelf) {
+  if (patch.isActive === false && (target.id === session.id || target.username === session.username)) {
     return "You cannot deactivate your own administrator account.";
   }
   const wasActive = target.isActive ?? true;
   if (patch.name !== undefined) {
-    if (!patch.name.trim()) return "Name cannot be empty.";
+    const nameErr = validateFullName(patch.name);
+    if (nameErr) return nameErr;
     target.name = patch.name.trim();
   }
   if (patch.username !== undefined) {
@@ -1193,28 +1608,30 @@ export async function updateAdminUser(
     target.username = cleanUsername;
   }
   if (patch.role !== undefined) {
-    if (isEditingSelf && patch.role !== "admin") {
+    if (target.id === session.id && patch.role !== "admin") {
       return "You cannot remove your own administrator role.";
     }
     target.role = patch.role;
-    if (patch.role === "admin") {
-      target.orgId = undefined;
-    }
+    if (patch.role === "admin") target.orgId = undefined;
   }
   if (target.role !== "admin" && patch.orgId !== undefined) {
-    if (!loadOrgs().some((o) => o.id === patch.orgId)) {
+    if (!loadOrgs().some((org) => org.id === patch.orgId)) {
       return "Choose an organization for a service-provider account.";
     }
     target.orgId = patch.orgId;
   }
   if (patch.email !== undefined) {
-    const cleanEmail = patch.email.trim().toLowerCase();
-    if (cleanEmail && users.some((u) => u.id !== target.id && u.email?.toLowerCase() === cleanEmail)) {
-      return "This email address is already in use.";
-    }
-    target.email = cleanEmail;
+    const existingEmails = users.filter((u) => u.id !== target.id).map((u) => u.email ?? "").filter(Boolean);
+    const emailErr = validateEmailAddress(patch.email, existingEmails, false, target.email);
+    if (emailErr) return emailErr;
+    target.email = patch.email.trim().toLowerCase();
   }
-  if (patch.phone !== undefined) target.phone = patch.phone.trim();
+  if (patch.phone !== undefined) {
+    const formattedPhone = patch.phone.trim() ? formatEthiopianPhone(patch.phone) : "";
+    const phoneErr = validateEthiopianPhone(formattedPhone, false);
+    if (phoneErr) return phoneErr;
+    target.phone = formattedPhone;
+  }
   if (patch.position !== undefined) target.position = patch.position.trim();
   if (patch.password !== undefined && patch.password !== "") {
     if (patch.password.length < 8) return "Use at least 8 characters.";
@@ -1224,17 +1641,6 @@ export async function updateAdminUser(
   if (patch.isActive !== undefined) target.isActive = patch.isActive;
   saveUsers(users);
 
-  if (isEditingSelf) {
-    setSession({
-      ...session,
-      name: target.name,
-      username: target.username,
-      email: target.email,
-      phone: target.phone,
-      position: target.position,
-    });
-  }
-
   const action =
     patch.isActive !== undefined && patch.isActive !== wasActive
       ? target.isActive
@@ -1242,7 +1648,7 @@ export async function updateAdminUser(
         : "staff_account_deactivated"
       : "staff_account_updated";
   recordMockAudit(session, action, "user", target.id, { username: target.username, isActive: target.isActive });
-  return publicUser(target, true);
+  return publicUser(target);
 }
 
 export async function resetAdminUserPassword(
@@ -1261,12 +1667,12 @@ export async function resetAdminUserPassword(
   }
 
   await wait(120);
-  if (newPassword.length < 8) return { ok: false, error: "Use at least 8 characters." };
+  const passwordErr = validateStrongPassword(newPassword);
+  if (passwordErr) return { ok: false, error: passwordErr };
   const users = loadUsers();
   const target = users.find((u) => u.id === userId);
   if (!target) return { ok: false, error: "User not found." };
   target.passwordHash = mockHashPassword(newPassword);
-  target.storedPassword = newPassword;
   target.mustChangePassword = true;
   saveUsers(users);
   const resets = loadResets().map((r) =>
@@ -1547,17 +1953,27 @@ export async function createProviderWorker(
   await wait(150);
   const users = loadUsers();
   const errors: Record<string, string> = {};
-  if (!input.name.trim()) errors.name = "Enter the worker's full name.";
-  if (!input.username.trim()) errors.username = "Enter a unique username.";
-  else if (/\s/.test(input.username.trim())) errors.username = "Username cannot contain spaces.";
-  else if (users.some((u) => u.username.toLowerCase() === input.username.trim().toLowerCase())) {
-    errors.username = "This username is already taken.";
-  }
+  const existingUsernames = users.map((u) => u.username);
+  const existingEmails = users.map((u) => u.email ?? "").filter(Boolean);
+  const formattedPhone = formatEthiopianPhone(input.phone ?? "");
+
+  const nameErr = validateFullName(input.name);
+  if (nameErr) errors.name = nameErr;
+
+  const usernameErr = validateUniqueUsername(input.username, existingUsernames);
+  if (usernameErr) errors.username = usernameErr;
+
   if (!input.position.trim()) errors.position = "Enter a worker position or job title.";
-  if (input.password.length < 8) errors.password = "Use at least 8 characters.";
-  if (input.email?.trim() && users.some((u) => u.email?.toLowerCase() === input.email!.trim().toLowerCase())) {
-    errors.email = "This email address is already in use.";
-  }
+
+  const phoneErr = validateEthiopianPhone(formattedPhone, true);
+  if (phoneErr) errors.phone = phoneErr;
+
+  const emailErr = validateEmailAddress(input.email ?? "", existingEmails, true);
+  if (emailErr) errors.email = emailErr;
+
+  const passwordErr = validateStrongPassword(input.password);
+  if (passwordErr) errors.password = passwordErr;
+
   if (Object.keys(errors).length) return errors;
 
   const orgName = loadOrgs().find((o) => o.id === session.orgId)?.name ?? session.orgId;
@@ -1565,8 +1981,8 @@ export async function createProviderWorker(
     id: `u-w-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     name: input.name.trim(),
     username: input.username.trim(),
-    email: input.email?.trim().toLowerCase() ?? "",
-    phone: input.phone?.trim() ?? "",
+    email: input.email!.trim().toLowerCase(),
+    phone: formattedPhone,
     position: input.position.trim(),
     role: "worker",
     orgId: session.orgId,
@@ -1575,7 +1991,6 @@ export async function createProviderWorker(
     createdAt: new Date().toISOString(),
     lastLogin: null,
     passwordHash: mockHashPassword(input.password),
-    storedPassword: input.password,
   };
   saveUsers([...users, worker]);
 
@@ -1656,7 +2071,8 @@ export async function updateProviderWorker(
   if (!worker) return "Worker not found.";
   const wasActive = worker.isActive ?? true;
   if (patch.name !== undefined) {
-    if (!patch.name.trim()) return "Enter the worker's full name.";
+    const nameErr = validateFullName(patch.name);
+    if (nameErr) return nameErr;
     worker.name = patch.name.trim();
   }
   if (patch.position !== undefined) {
@@ -1664,13 +2080,17 @@ export async function updateProviderWorker(
     worker.position = patch.position.trim();
   }
   if (patch.email !== undefined) {
-    const cleanEmail = patch.email.trim().toLowerCase();
-    if (cleanEmail && users.some((u) => u.id !== worker.id && u.email?.toLowerCase() === cleanEmail)) {
-      return "This email address is already in use.";
-    }
-    worker.email = cleanEmail;
+    const existingEmails = users.filter((u) => u.id !== worker.id).map((u) => u.email ?? "").filter(Boolean);
+    const emailErr = validateEmailAddress(patch.email, existingEmails, false, worker.email);
+    if (emailErr) return emailErr;
+    worker.email = patch.email.trim().toLowerCase();
   }
-  if (patch.phone !== undefined) worker.phone = patch.phone.trim();
+  if (patch.phone !== undefined) {
+    const formattedPhone = patch.phone.trim() ? formatEthiopianPhone(patch.phone) : "";
+    const phoneErr = validateEthiopianPhone(formattedPhone, false);
+    if (phoneErr) return phoneErr;
+    worker.phone = formattedPhone;
+  }
   if (patch.isActive !== undefined) worker.isActive = patch.isActive;
   if (patch.availability !== undefined) worker.availability = patch.availability;
   if (patch.shift !== undefined) worker.shift = patch.shift.trim();
@@ -1703,14 +2123,14 @@ export async function resetProviderWorkerPassword(
   }
 
   await wait(120);
-  if (newPassword.length < 8) return { ok: false, error: "Use at least 8 characters." };
+  const passwordErr = validateStrongPassword(newPassword);
+  if (passwordErr) return { ok: false, error: passwordErr };
   const users = loadUsers();
   const worker = users.find(
     (x) => x.id === workerId && x.role === "worker" && x.orgId === session.orgId
   );
   if (!worker) return { ok: false, error: "Worker not found." };
   worker.passwordHash = mockHashPassword(newPassword);
-  worker.storedPassword = newPassword;
   worker.mustChangePassword = true;
   saveUsers(users);
 
@@ -1745,9 +2165,18 @@ export async function listProviderTasks(session: StaffSession): Promise<WorkerTa
   }
 
   await wait(80);
+  const metaMap = readStoredTaskMetaMap();
+  const completionReports = readStoredCompletionReports();
+  const reportsById = new Map(load().map((r) => [r.id, r]));
   return loadTasks()
-    .filter((t) => t.orgId === session.orgId)
-    .map(computeTaskOverdue);
+    .filter((t) => {
+      if (t.orgId !== session.orgId) return false;
+      const ref = t.reportRef?.trim();
+      if (!ref || ref === "Direct Assignment") return true;
+      const linked = reportsById.get(ref);
+      return Boolean(linked && visible(session, linked));
+    })
+    .map((t) => enrichTaskProgress(t, metaMap, completionReports));
 }
 
 export async function createProviderTask(
@@ -1785,7 +2214,25 @@ export async function createProviderTask(
   if (worker.isActive === false) return "Cannot assign a task to an inactive worker.";
 
   const cleanRef = input.reportRef?.trim() ?? "";
-  const linkedReport = cleanRef ? load().find((r) => r.id === cleanRef) : undefined;
+  const allTasks = loadTasks();
+  const allReports = load();
+  const completionReports = readStoredCompletionReports();
+  const linkedReport = cleanRef ? allReports.find((r) => r.id === cleanRef) : undefined;
+
+  if (cleanRef && cleanRef !== "Direct Assignment") {
+    if (!linkedReport || !visible(session, linkedReport)) {
+      return "This report is not assigned to your organization or does not match your service category.";
+    }
+    const existingForIssue = allTasks.find((t) => t.reportRef?.trim() === cleanRef);
+    if (existingForIssue) {
+      return `Issue ${cleanRef} is already assigned to ${existingForIssue.assignedToName}. Each issue can only be assigned to one worker.`;
+    }
+    const busyTask = findActiveIssueTaskForWorker(worker.id, allTasks, allReports, completionReports);
+    if (busyTask) {
+      return `${worker.name} is already assigned to issue ${busyTask.reportRef}. Each worker can handle only one active issue at a time.`;
+    }
+  }
+
   const orgName = loadOrgs().find((o) => o.id === session.orgId)?.name ?? session.orgId;
   const now = new Date().toISOString();
   const task: WorkerTask = {
@@ -1805,6 +2252,8 @@ export async function createProviderTask(
     assignedToUsername: worker.username,
     assignedByName: session.name,
     status: "pending",
+    progressPercent: 0,
+    progressNote: "",
     priority: input.priority ?? "medium",
     dueDate: input.dueDate || null,
     completedAt: null,
@@ -1813,7 +2262,24 @@ export async function createProviderTask(
     createdAt: now,
     updatedAt: now,
   };
-  saveTasks([task, ...loadTasks()]);
+  saveTasks([task, ...allTasks]);
+  if (linkedReport && linkedReport.orgId === session.orgId) {
+    const reports = load();
+    const targetReport = reports.find((r) => r.id === linkedReport.id);
+    if (targetReport) {
+      targetReport.notes = targetReport.notes ?? [];
+      targetReport.notes.push({
+        by: session.name,
+        text: `Assigned field worker ${worker.name} (@${worker.username}) to resolve this issue.`,
+        at: now,
+      });
+      if (targetReport.status === "assigned") {
+        targetReport.status = "in_progress";
+        targetReport.history.push({ status: "in_progress", at: now });
+      }
+      save(reports);
+    }
+  }
   saveNotifications([
     {
       id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -1939,8 +2405,13 @@ export async function updateWorkerTaskProgress(
     return "Completed tasks cannot be reopened.";
   }
   task.status = update.status;
-  task.progressPercent = Math.min(100, Math.max(0, update.progressPercent));
-  task.progressNote = update.progressNote.trim();
+  task.progressPercent =
+    update.status === "completed"
+      ? 100
+      : Math.min(100, Math.max(0, Math.round(update.progressPercent)));
+  if (update.progressNote.trim()) {
+    task.progressNote = update.progressNote.trim();
+  }
   task.checklist = [...update.checklist];
   if (update.status === "completed" && !task.completedAt) task.completedAt = new Date().toISOString();
   task.updatedAt = new Date().toISOString();
@@ -1973,11 +2444,35 @@ export async function updateWorkerTaskStatus(
     return "Completed tasks cannot be reopened.";
   }
   const oldStatus = task.status;
+  const now = new Date().toISOString();
   task.status = status;
-  if (completionNotes.trim()) task.completionNotes = completionNotes.trim();
-  if (status === "completed" && !task.completedAt) task.completedAt = new Date().toISOString();
-  task.updatedAt = new Date().toISOString();
+  if (status === "completed") {
+    task.progressPercent = 100;
+  } else if (status === "in_progress" && (!task.progressPercent || task.progressPercent === 0)) {
+    task.progressPercent = 35;
+  } else if (status === "pending") {
+    task.progressPercent = 0;
+  }
+  if (completionNotes.trim()) {
+    task.completionNotes = completionNotes.trim();
+    task.progressNote = completionNotes.trim();
+  }
+  if (status === "completed" && !task.completedAt) task.completedAt = now;
+  task.updatedAt = now;
   saveTasks(tasks);
+  if (status === "completed" && oldStatus !== "completed" && task.reportRef && task.reportRef !== "Direct Assignment") {
+    const reports = load();
+    const targetReport = reports.find((r) => r.id === task.reportRef);
+    if (targetReport) {
+      targetReport.notes = targetReport.notes ?? [];
+      targetReport.notes.push({
+        by: task.assignedToName,
+        text: `Worker ${task.assignedToName} completed field work and submitted a report awaiting provider review.`,
+        at: now,
+      });
+      save(reports);
+    }
+  }
   recordMockAudit(session, "task_status_changed", "task", task.id, { from: oldStatus, to: status });
   return computeTaskOverdue(task);
 }
@@ -2104,6 +2599,8 @@ export async function updateWorkerProfile(
       email: res.data.email,
       emergencyContact: res.data.emergencyContact,
       availability: res.data.availability,
+      shift: res.data.shift,
+      kebele: res.data.kebele,
     };
     setSession(updatedSession);
     return res.data;
@@ -2189,24 +2686,24 @@ export async function updateAdminProfile(
 
 /* ---------------- Public issues page (mock) ---------------- */
 
-const PUBLIC_STATUSES: Status[] = ["under_review", "assigned", "in_progress", "resolution_submitted", "returned", "closed"];
+const PUBLIC_STATUSES: Status[] = ["assigned", "in_progress", "resolution_submitted", "returned", "closed"];
 
 function toIssue(r: Report): PublicIssue {
   const closedAt = r.history.find((h) => h.status === "closed")?.at;
   return {
     id: r.id,
     category: r.category,
-    description: r.description,
-    area: r.area,
+    description: r.hideDescription === false ? r.description : "",
+    area: r.hideArea === false ? r.area : "Dilla City",
     submittedAt: r.createdAt,
     statusLabel: PUBLIC_LABEL[r.status],
     group: r.status === "closed" ? "solved" : r.status === "under_review" ? "under_review" : "being_fixed",
     resolvedAt: closedAt,
     resolution: r.status === "closed" ? r.resolution?.summary : undefined,
-    photo: r.hidePhoto ? undefined : r.photoData,
-    evidencePhoto: r.status === "closed" && !r.hideEvidence ? r.resolution?.evidenceData : undefined,
-    lat: r.hideLocation ? undefined : r.lat,
-    lng: r.hideLocation ? undefined : r.lng,
+    photo: r.hidePhoto === false ? r.photoData : undefined,
+    evidencePhoto: r.status === "closed" && r.hideEvidence === false ? r.resolution?.evidenceData : undefined,
+    lat: r.hideLocation === false ? r.lat : undefined,
+    lng: r.hideLocation === false ? r.lng : undefined,
   };
 }
 
@@ -2221,8 +2718,6 @@ export async function listPublicIssues(): Promise<PublicIssuesData> {
     issues,
   };
 }
-
-/* ---------------- Optional Citizen Auth & Saved Reports (frontend prototype) ---------------- */
 
 const CITIZENS_KEY = "civicshield.citizens.v1";
 const CITIZEN_SESSION_KEY = "civicshield.citizen_session.v1";
@@ -2249,9 +2744,9 @@ function saveCitizens(list: StoredCitizen[]) {
   }
 }
 
-function toPublicCitizen(c: StoredCitizen): CitizenAccount {
-  const { password: _pw, ...pub } = c;
-  return pub;
+function toPublicCitizen(citizen: StoredCitizen): CitizenAccount {
+  const { password: _password, ...publicCitizen } = citizen;
+  return publicCitizen;
 }
 
 export function getCitizenSession(): CitizenAccount | null {
@@ -2268,7 +2763,7 @@ export function setCitizenSession(citizen: CitizenAccount | null) {
     if (citizen) localStorage.setItem(CITIZEN_SESSION_KEY, JSON.stringify(citizen));
     else localStorage.removeItem(CITIZEN_SESSION_KEY);
   } catch {
-    /* ignore */
+    /* ignore storage errors */
   }
 }
 
@@ -2293,7 +2788,7 @@ export function saveReportForCitizen(citizenId: string, item: CitizenSavedReport
     const next = [item, ...existing.filter((entry) => entry.reportId !== item.reportId)];
     localStorage.setItem(`${CITIZEN_REPORTS_PREFIX}${citizenId}`, JSON.stringify(next));
   } catch {
-    /* ignore */
+    /* ignore storage errors */
   }
 }
 
@@ -2323,17 +2818,10 @@ export async function registerCitizen(input: {
   const staffUsers = loadUsers();
   const citizens = loadCitizens();
   if (
-    staffUsers.some((u) => u.username.toLowerCase() === username) ||
-    citizens.some((c) => c.username.toLowerCase() === username)
+    staffUsers.some((user) => user.username.toLowerCase() === username) ||
+    citizens.some((citizen) => citizen.username.toLowerCase() === username)
   ) {
     return { error: "That username is already taken. Choose another one." };
-  }
-  if (
-    email &&
-    (staffUsers.some((u) => u.email?.toLowerCase() === email) ||
-      citizens.some((c) => c.email?.toLowerCase() === email))
-  ) {
-    return { error: "An account with this email already exists." };
   }
 
   const created: StoredCitizen = {
@@ -2347,9 +2835,9 @@ export async function registerCitizen(input: {
     createdAt: new Date().toISOString(),
   };
   saveCitizens([created, ...citizens]);
-  const pub = toPublicCitizen(created);
-  setCitizenSession(pub);
-  return { citizen: pub };
+  const publicCitizen = toPublicCitizen(created);
+  setCitizenSession(publicCitizen);
+  return { citizen: publicCitizen };
 }
 
 export async function citizenLogin(
@@ -2360,12 +2848,12 @@ export async function citizenLogin(
   const needle = identifier.trim().toLowerCase();
   if (!needle || !password) return { error: "Enter your username or email and password." };
   const match = loadCitizens().find(
-    (c) =>
-      (c.username.toLowerCase() === needle || (c.email && c.email.toLowerCase() === needle)) &&
-      c.password === password
+    (citizen) =>
+      (citizen.username.toLowerCase() === needle || (citizen.email && citizen.email.toLowerCase() === needle)) &&
+      citizen.password === password
   );
   if (!match) return { error: "Wrong username or password." };
-  const pub = toPublicCitizen(match);
-  setCitizenSession(pub);
-  return { citizen: pub };
+  const publicCitizen = toPublicCitizen(match);
+  setCitizenSession(publicCitizen);
+  return { citizen: publicCitizen };
 }

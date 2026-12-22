@@ -269,14 +269,17 @@ class WorkerTaskDetailView(APIView):
         ).strip()
         old_status = task.status
 
-        if (
-            old_status == WorkerTask.Status.COMPLETED
-            and next_status != WorkerTask.Status.COMPLETED
-        ):
+        valid_transitions = {
+            WorkerTask.Status.PENDING: {WorkerTask.Status.IN_PROGRESS},
+            WorkerTask.Status.IN_PROGRESS: {WorkerTask.Status.COMPLETED},
+            WorkerTask.Status.COMPLETED: set(),
+        }
+
+        if next_status not in valid_transitions.get(old_status, set()):
             return Response(
                 {
                     "code": "invalid_transition",
-                    "message": "Completed tasks cannot be reopened.",
+                    "message": "This work-task status transition is not allowed.",
                 },
                 status=status.HTTP_409_CONFLICT,
             )
@@ -420,6 +423,10 @@ class WorkerProfileView(APIView):
         if "email" in data:
             request.user.email = data["email"]
             changed.append("email")
+
+        if "availability" in data:
+            request.user.availability = data["availability"]
+            changed.append("availability")
 
         if changed:
             request.user.save(

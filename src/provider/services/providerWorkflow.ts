@@ -30,6 +30,288 @@ export interface ProviderNotificationItem {
   linkLabel: string;
 }
 
+export type ProgressTone = "muted" | "info" | "signal" | "alert" | "civic";
+
+export interface IssueProgress {
+  step: number;
+  totalSteps: number;
+  percent: number;
+  fieldPercent: number;
+  label: string;
+  sublabel: string;
+  tone: ProgressTone;
+  barClass: string;
+  badgeClass: string;
+}
+
+const PROGRESS_STYLES: Record<ProgressTone, { barClass: string; badgeClass: string }> = {
+  muted: { barClass: "bg-muted/40", badgeClass: "bg-paper text-muted border border-line" },
+  info: { barClass: "bg-info", badgeClass: "bg-info-soft text-info" },
+  signal: { barClass: "bg-signal", badgeClass: "bg-signal-soft text-signal" },
+  alert: { barClass: "bg-alert", badgeClass: "bg-alert-soft text-alert" },
+  civic: { barClass: "bg-civic", badgeClass: "bg-civic-soft text-civic-dark" },
+};
+
+function getLatestWorkerReportForIssue(
+  workerReports: ProviderWorkerReport[],
+  reportId: string,
+  taskId?: string
+): ProviderWorkerReport | undefined {
+  const matches = workerReports.filter(
+    (wr) => (taskId && wr.taskId === taskId) || wr.reportRef === reportId
+  );
+  if (matches.length === 0) return undefined;
+  return [...matches].sort(
+    (a, b) => +new Date(b.updatedAt || b.submittedAt) - +new Date(a.updatedAt || a.submittedAt)
+  )[0];
+}
+
+/**
+ * Computes the true end-to-end progress of a citizen issue on the provider side,
+ * distinguishing worker submission (awaiting provider review) from provider approval
+ * and City Administration approval.
+ */
+export function computeIssueProgress(
+  citizenReport: Report,
+  task: WorkerTask | undefined,
+  workerReports: ProviderWorkerReport[]
+): IssueProgress {
+  const latestWr = getLatestWorkerReportForIssue(workerReports, citizenReport.id, task?.id);
+  const rawFieldPct =
+    task?.status === "completed"
+      ? 100
+      : Math.min(100, Math.max(0, Math.round(task?.progressPercent ?? (task?.status === "in_progress" ? 35 : 0))));
+
+  if (citizenReport.status === "closed") {
+    return {
+      step: 4,
+      totalSteps: 4,
+      percent: 100,
+      fieldPercent: 100,
+      label: "Closed & verified",
+      sublabel: "Approved by City Administration",
+      tone: "civic",
+      ...PROGRESS_STYLES.civic,
+    };
+  }
+
+  if (citizenReport.status === "resolution_submitted") {
+    return {
+      step: 3,
+      totalSteps: 4,
+      percent: 85,
+      fieldPercent: 100,
+      label: "Sent to City Administration",
+      sublabel: "Awaiting final administrator approval",
+      tone: "civic",
+      ...PROGRESS_STYLES.civic,
+    };
+  }
+
+  if (latestWr?.status === "approved") {
+    return {
+      step: 3,
+      totalSteps: 4,
+      percent: 75,
+      fieldPercent: 100,
+      label: "Approved · Ready for admin",
+      sublabel: `Approved report ${latestWr.id} from ${latestWr.workerName}`,
+      tone: "civic",
+      ...PROGRESS_STYLES.civic,
+    };
+  }
+
+  if (latestWr?.status === "revision_requested") {
+    return {
+      step: 2,
+      totalSteps: 4,
+      percent: 50,
+      fieldPercent: rawFieldPct,
+      label: "Revision requested",
+      sublabel: `Waiting for ${latestWr.workerName} to resubmit ${latestWr.id}`,
+      tone: "alert",
+      ...PROGRESS_STYLES.alert,
+    };
+  }
+
+  if (latestWr?.status === "submitted" || latestWr?.status === "under_review") {
+    return {
+      step: 2,
+      totalSteps: 4,
+      percent: 65,
+      fieldPercent: 100,
+      label:
+        latestWr.status === "under_review"
+          ? "Under provider review"
+          : "Submitted · Awaiting approval",
+      sublabel: `${latestWr.workerName} submitted ${latestWr.id} (100% field work)`,
+      tone: "signal",
+      ...PROGRESS_STYLES.signal,
+    };
+  }
+
+  if (citizenReport.status === "returned") {
+    return {
+      step: 2,
+      totalSteps: 4,
+      percent: task ? Math.max(40, 20 + Math.round(rawFieldPct * 0.35)) : 20,
+      fieldPercent: rawFieldPct,
+      label: "Returned by admin",
+      sublabel: task
+        ? `Needs correction from ${task.assignedToName}`
+        : "Needs correction before resubmitting",
+      tone: "alert",
+      ...PROGRESS_STYLES.alert,
+    };
+  }
+
+  if (task) {
+    if (task.status === "completed") {
+      return {
+        step: 2,
+        totalSteps: 4,
+        percent: 65,
+        fieldPercent: 100,
+        label: "Field work completed",
+        sublabel: `${task.assignedToName} marked task done · awaiting report submission`,
+        tone: "signal",
+        ...PROGRESS_STYLES.signal,
+      };
+    }
+    const scaledPct = Math.min(55, 20 + Math.round(rawFieldPct * 0.35));
+    return {
+      step: rawFieldPct > 0 || task.status === "in_progress" ? 2 : 1,
+      totalSteps: 4,
+      percent: scaledPct,
+      fieldPercent: rawFieldPct,
+      label:
+        rawFieldPct > 0 || task.status === "in_progress"
+          ? `In progress (${rawFieldPct}%)`
+          : "Assigned to worker",
+      sublabel: `${task.assignedToName}${task.progressNote ? ` · ${task.progressNote}` : ""}`,
+      tone: "info",
+      ...PROGRESS_STYLES.info,
+    };
+  }
+
+  return {
+    step: 0,
+    totalSteps: 4,
+    percent: 10,
+    fieldPercent: 0,
+    label: "Unassigned",
+    sublabel: "Assign one field worker to begin (1-to-1)",
+    tone: "muted",
+    ...PROGRESS_STYLES.muted,
+  };
+}
+
+export interface TaskProgressDisplay {
+  percent: number;
+  label: string;
+  tone: ProgressTone;
+  barClass: string;
+  badgeClass: string;
+  workerReport?: ProviderWorkerReport;
+}
+
+/**
+ * Computes accurate task progress for the provider task list, reflecting both
+ * live worker progress percentage and any submitted completion report status.
+ */
+export function getTaskProgressDisplay(
+  task: WorkerTask,
+  workerReports: ProviderWorkerReport[]
+): TaskProgressDisplay {
+  const wr = [...workerReports]
+    .filter((r) => r.taskId === task.id)
+    .sort((a, b) => +new Date(b.updatedAt || b.submittedAt) - +new Date(a.updatedAt || a.submittedAt))[0];
+
+  if (wr?.status === "approved") {
+    return {
+      percent: 100,
+      label: "Approved by provider",
+      tone: "civic",
+      ...PROGRESS_STYLES.civic,
+      workerReport: wr,
+    };
+  }
+  if (wr?.status === "revision_requested") {
+    return {
+      percent: 60,
+      label: "Revision requested",
+      tone: "alert",
+      ...PROGRESS_STYLES.alert,
+      workerReport: wr,
+    };
+  }
+  if (wr?.status === "submitted" || wr?.status === "under_review") {
+    return {
+      percent: 100,
+      label: wr.status === "under_review" ? "Under review" : "Submitted · Awaiting review",
+      tone: "signal",
+      ...PROGRESS_STYLES.signal,
+      workerReport: wr,
+    };
+  }
+
+  const pct =
+    task.status === "completed"
+      ? 100
+      : Math.min(100, Math.max(0, Math.round(task.progressPercent ?? (task.status === "in_progress" ? 35 : 0))));
+
+  if (task.status === "completed") {
+    return {
+      percent: 100,
+      label: "Field work completed",
+      tone: "civic",
+      ...PROGRESS_STYLES.civic,
+    };
+  }
+  if (task.status === "in_progress" || pct > 0) {
+    return {
+      percent: pct,
+      label: `In progress · ${pct}%`,
+      tone: "info",
+      ...PROGRESS_STYLES.info,
+    };
+  }
+  return {
+    percent: 0,
+    label: "Pending",
+    tone: "signal",
+    ...PROGRESS_STYLES.signal,
+  };
+}
+
+/**
+ * Maps each worker ID to their currently active 1-to-1 assigned citizen issue task.
+ */
+export function getWorkerActiveIssueMap(
+  tasks: WorkerTask[],
+  reports: Report[],
+  workerReports: ProviderWorkerReport[]
+): Map<string, WorkerTask> {
+  const reportById = new Map(reports.map((r) => [r.id, r]));
+  const map = new Map<string, WorkerTask>();
+  for (const t of tasks) {
+    const ref = t.reportRef?.trim();
+    if (!ref || ref === "Direct Assignment") continue;
+    const cr = reportById.get(ref);
+    if (cr && (cr.status === "closed" || cr.status === "incomplete" || cr.status === "duplicate")) {
+      continue;
+    }
+    const approved = workerReports.some(
+      (wr) => (wr.taskId === t.id || wr.reportRef === ref) && wr.status === "approved"
+    );
+    if (approved) continue;
+    if (!map.has(t.assignedToId)) {
+      map.set(t.assignedToId, t);
+    }
+  }
+  return map;
+}
+
 /**
  * Lists all worker completion reports submitted by workers belonging to
  * the signed-in service provider's organization (org-isolated).
@@ -39,12 +321,21 @@ export async function listOrgWorkerCompletionReports(
 ): Promise<ProviderWorkerReport[]> {
   if (session.role !== "provider" || !session.orgId) return [];
 
-  const workers: WorkerWithStats[] = await listProviderWorkers(session, { status: "all" });
+  const [workers, visibleReports]: [WorkerWithStats[], Report[]] = await Promise.all([
+    listProviderWorkers(session, { status: "all" }),
+    listStaffReports(session),
+  ]);
   const workerMap = new Map(workers.map((w) => [w.id, w]));
+  const visibleReportIds = new Set(visibleReports.map((r) => r.id));
 
   const allReports = readStorage<WorkerCompletionReport[]>(WORKER_STORAGE_KEYS.REPORTS, []);
   return allReports
-    .filter((r) => workerMap.has(r.workerId))
+    .filter((r) => {
+      if (!workerMap.has(r.workerId)) return false;
+      const ref = r.reportRef?.trim();
+      if (ref && ref !== "Direct Assignment" && !visibleReportIds.has(ref)) return false;
+      return true;
+    })
     .map((r) => {
       const w = workerMap.get(r.workerId)!;
       return {
@@ -82,6 +373,9 @@ export async function reviewWorkerCompletionReport(
   const orgReport = await getOrgWorkerCompletionReport(session, reportId);
   if (!orgReport) {
     return { ok: false, error: "Worker report not found in your organization." };
+  }
+  if (decision === "under_review" && orgReport.status === "approved") {
+    return { ok: false, error: "This worker report has already been approved." };
   }
 
   const now = new Date().toISOString();
@@ -175,6 +469,18 @@ export async function submitWorkerReportToAdmin(
 ): Promise<{ ok: true; report: Report } | { ok: false; error: string }> {
   if (session.role !== "provider" || !session.orgId) {
     return { ok: false, error: "Only service providers can submit resolutions to admin." };
+  }
+  if (workerReport.status !== "approved") {
+    return {
+      ok: false,
+      error: "Approve the worker completion report before sending it to City Administration.",
+    };
+  }
+  if (!workerReport.reportRef || workerReport.reportRef !== citizenReportId) {
+    return {
+      ok: false,
+      error: "This worker completion report is not linked to the selected citizen report.",
+    };
   }
 
   const reports = await listStaffReports(session);

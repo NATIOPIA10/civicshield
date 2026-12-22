@@ -1,5 +1,5 @@
 import "leaflet/dist/leaflet.css";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { CircleMarker, MapContainer, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import { useTranslation } from "react-i18next";
 
@@ -20,24 +20,41 @@ function Recenter({ value }: { value: LatLng | null }) {
   return null;
 }
 
-export default function LocationPicker({ value, onChange }: { value: LatLng | null; onChange: (p: LatLng | null) => void }) {
+export default function LocationPicker({
+  value,
+  onChange,
+  readOnly = false,
+  compact = false,
+}: {
+  value: LatLng | null;
+  onChange: (p: LatLng | null) => void;
+  readOnly?: boolean;
+  compact?: boolean;
+}) {
   const { t } = useTranslation("public");
+  const [mapError, setMapError] = useState(false);
   return (
-    <div>
-      <MapContainer center={DILLA} zoom={13} scrollWheelZoom={false} className="h-72 w-full rounded-lg border border-line lg:h-[28rem]" aria-label={t("Map for choosing the problem location")}>
+    <div className="min-w-0">
+      <MapContainer center={DILLA} zoom={13} scrollWheelZoom={false} className={`${compact ? "h-48" : "h-72 lg:h-[23rem]"} w-full rounded-xl border border-line`} aria-label={t(readOnly ? "Map preview of the selected report location" : "Map for choosing the problem location")}>
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          eventHandlers={{ tileerror: () => setMapError(true), tileload: () => setMapError(false) }}
         />
-        <ClickHandler onPick={onChange} />
+        {!readOnly && <ClickHandler onPick={onChange} />}
         <Recenter value={value} />
         {value && <CircleMarker center={[value.lat, value.lng]} radius={10} pathOptions={{ color: "#b42318", fillOpacity: 0.6 }} />}
       </MapContainer>
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <span className="text-muted" aria-live="polite">
-          {value ? t("Pin set at {{latitude}}, {{longitude}}", { latitude: value.lat.toFixed(5), longitude: value.lng.toFixed(5) }) : t("Tap the map to place a pin on the exact spot.")}
+      {mapError && <p role="status" className="mt-2 text-sm text-muted">{t("Map tiles could not load. You can still describe the location above; the map pin is optional.")}</p>}
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+        <span className="tabular-nums text-muted" aria-live="polite">
+          {readOnly
+            ? t("Selected marker shown. Exact coordinates are private and available only to authorized staff.")
+            : value
+              ? t("Pin set at {{latitude}}, {{longitude}}", { latitude: value.lat.toFixed(5), longitude: value.lng.toFixed(5) })
+              : t("Tap the map to place a pin on the exact spot.")}
         </span>
-        {value && <button type="button" onClick={() => onChange(null)} className="link">{t("Remove pin")}</button>}
+        {value && !readOnly && <button type="button" onClick={() => onChange(null)} className="link whitespace-nowrap font-medium">{t("Remove pin")}</button>}
       </div>
     </div>
   );

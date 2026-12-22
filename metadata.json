@@ -1,0 +1,6 @@
+{
+  "name": "CivicShield",
+  "description": "Report public-service problems in Dilla City and follow them until they are fixed.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
