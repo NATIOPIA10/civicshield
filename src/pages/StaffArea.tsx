@@ -70,10 +70,7 @@ export default function StaffReports() {
   const [filterKey, setFilterKey] = useState(filterFromUrl);
   const [category, setCategory] = useState<CategoryId | "all">("all");
   const [organization, setOrganization] = useState("all");
-  const [location, setLocation] = useState("");
   const [dateFilter, setDateFilter] = useState<ReportDateFilter>({ mode: "all" });
-  const [advancedStatus, setAdvancedStatus] = useState<Status | "all">("all");
-  const [resolutionStatus, setResolutionStatus] = useState<"all" | "resolved" | "unresolved">("all");
   const [ordering, setOrdering] = useState("-submitted_at");
   const [page, setPage] = useState(1);
   const [view, setView] = useState<"list" | "map">("list");
@@ -84,11 +81,7 @@ export default function StaffReports() {
   const admin = session?.role === "admin";
   const filters = admin ? ADMIN_FILTERS : PROVIDER_FILTERS;
   const active = filters.find((filter) => filter.key === filterKey) ?? filters[0];
-  const requestedStatuses = useMemo(() => {
-    const statuses = active.statuses ? [...active.statuses] : [];
-    if (advancedStatus !== "all") statuses.push(advancedStatus);
-    return [...new Set(statuses)];
-  }, [active, advancedStatus]);
+  const requestedStatuses = useMemo(() => active.statuses ?? [], [active]);
 
   useEffect(() => {
     setSearch(searchFromUrl);
@@ -131,8 +124,6 @@ export default function StaffReports() {
       statuses: requestedStatuses,
       category,
       institution: admin && organization !== "all" ? organization : undefined,
-      location,
-      resolutionStatus: resolutionStatus === "all" ? "" : resolutionStatus,
       ordering,
       page,
     }).then((data) => {
@@ -154,8 +145,6 @@ export default function StaffReports() {
     category,
     admin,
     organization,
-    location,
-    resolutionStatus,
     ordering,
     page,
     reloadKey,
@@ -173,22 +162,11 @@ export default function StaffReports() {
       </p>
     );
   }
-  const admin = session.role === "admin";
-  const filters = admin ? ADMIN_FILTERS : PROVIDER_FILTERS;
-  const active = filters.find((f) => f.key === filterKey) ?? filters[0];
-  const countOf = (f: Filter) => (reports ?? []).filter((r) => !f.statuses || f.statuses.includes(r.status)).length;
-  const matches = (r: Report) =>
-    !q ||
-    [r.id, r.area, r.description, CATEGORIES.find((c) => c.id === r.category)?.label ?? ""].some((v) => v.toLowerCase().includes(q.toLowerCase()));
-  const rows = (reports ?? []).filter(
-    (r) =>
-      (!active.statuses || active.statuses.includes(r.status)) &&
-      (!admin || category === "all" || r.category === category) &&
-      (!admin || org === "all" || r.orgId === org) &&
-      matches(r)
-  );
-  const filtering = admin && (category !== "all" || org !== "all");
-  const orgIndex = (id?: string) => Math.max(0, orgs.findIndex((o) => o.id === id));
+  const reports = result?.results ?? [];
+  const cardCount = (filter: Filter) =>
+    sumStatuses(result?.summary.byStatus ?? {}, filter.statuses ?? STATUSES);
+  const filtering = category !== "all" || (admin && organization !== "all");
+  const orgIndex = (id?: string | null) => Math.max(0, orgs.findIndex((o) => o.id === id));
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-6">
@@ -256,7 +234,10 @@ export default function StaffReports() {
               key={filter.key}
               type="button"
               aria-pressed={selected}
-              onClick={() => setStatusFilter(filter.key)}
+              onClick={() => {
+                setFilterKey(filter.key);
+                setPage(1);
+              }}
               className={`relative min-h-32 rounded-2xl p-4 text-left transition-all ${
                 selected ? "card-hero border-navy-dark text-white shadow-md" : "card hover:-translate-y-0.5 hover:border-civic/40 hover:shadow-md"
               }`}
@@ -333,40 +314,26 @@ export default function StaffReports() {
           </div>
 
           <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+            <div>
+              <label htmlFor="l-cat" className="mb-1 block text-xs font-semibold text-muted">{t("Category")}</label>
+              <select id="l-cat" value={category} onChange={(e) => { setCategory(e.target.value as CategoryId | "all"); setPage(1); }} className={sel}>
+                <option value="all">{t("All categories")}</option>
+                {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{t(c.label)}</option>)}
+              </select>
+            </div>
             {admin && (
-              <>
-                <div>
-                  <label htmlFor="l-cat" className="mb-1 block text-xs font-semibold text-muted">{t("Category")}</label>
-                  <select id="l-cat" value={category} onChange={(e) => setCategory(e.target.value as CategoryId | "all")} className={sel}>
-                    <option value="all">{t("All categories")}</option>
-                    {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{t(c.label)}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="l-org" className="mb-1 block text-xs font-semibold text-muted">{t("Organization")}</label>
-                  <select id="l-org" value={org} onChange={(e) => setOrg(e.target.value)} className={sel}>
-                    <option value="all">{t("All organizations")}</option>
-                    {orgs.map((o) => <option key={o.id} value={o.id}>{t(o.name)}</option>)}
-                  </select>
-                </div>
-              </>
+              <div>
+                <label htmlFor="l-org" className="mb-1 block text-xs font-semibold text-muted">{t("Organization")}</label>
+                <select id="l-org" value={organization} onChange={(e) => { setOrganization(e.target.value); setPage(1); }} className={sel}>
+                  <option value="all">{t("All organizations")}</option>
+                  {orgs.map((o) => <option key={o.id} value={o.id}>{t(o.name)}</option>)}
+                </select>
+              </div>
             )}
             {filtering && (
-              <button type="button" onClick={() => { setCategory("all"); setOrg("all"); }} className="link pb-2 text-sm">{t("Clear filters")}</button>
+              <button type="button" onClick={() => { setCategory("all"); setOrganization("all"); setPage(1); }} className="link pb-2 text-sm">{t("Clear filters")}</button>
             )}
-            <div className="inline-flex rounded-full border border-line bg-surface p-0.5" role="group" aria-label={t("Show reports as")} >
-              {(["list", "map"] as const).map((v) => (
-                <button
-                  key={v}
-                  aria-pressed={view === v}
-                  onClick={() => setView(v)}
-                  className={`rounded-full px-4 py-1.5 text-sm font-semibold ${view === v ? "bg-civic text-white" : "text-muted hover:text-ink"}`}
-                >
-                  {v === "list" ? t("List") : t("Map")}
-                </button>
-              )}
-            </div>
-          </details>
+          </div>
         </div>
 
         {view === "map" && <div className="border-t border-line p-5"><ReportMap reports={reports} /></div>}

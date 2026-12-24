@@ -1,4 +1,5 @@
 from datetime import timedelta
+from django.test import override_settings
 from django.utils import timezone
 from django.core.cache import cache
 from rest_framework import status
@@ -113,6 +114,20 @@ class Phase1AuthAndWorkerManagementTests(APITestCase):
         # Audit logs recorded
         self.assertTrue(AuditLog.objects.filter(action="login_success").count() >= 3)
         self.assertTrue(AuditLog.objects.filter(action="login_failed").exists())
+
+    @override_settings(DEBUG=False)
+    def test_refresh_cookie_is_secure_when_debug_is_disabled(self):
+        response = self.client.post(
+            "/api/auth/login",
+            {"usernameOrEmail": "admin_user", "password": "AdminPassword123!"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        refresh_cookie = response.cookies["civicshield_refresh"]
+        self.assertTrue(refresh_cookie["secure"])
+        self.assertTrue(refresh_cookie["httponly"])
+        self.assertEqual(refresh_cookie["samesite"], "Lax")
 
     def test_provider_worker_creation_and_username_uniqueness(self):
         self._auth("water_mgr", "ProviderPassword123!")

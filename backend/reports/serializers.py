@@ -167,6 +167,8 @@ class StaffReportSerializer(serializers.ModelSerializer):
     photoData = serializers.SerializerMethodField()
     hidePhoto = serializers.BooleanField(source="hide_photo")
     hideLocation = serializers.BooleanField(source="hide_location")
+    hideDescription = serializers.BooleanField(source="hide_description")
+    hideArea = serializers.BooleanField(source="hide_area")
     hideEvidence = serializers.BooleanField(source="hide_evidence")
     orgId = serializers.SerializerMethodField()
     history = StaffReportHistorySerializer(source="status_history", many=True)
@@ -189,6 +191,8 @@ class StaffReportSerializer(serializers.ModelSerializer):
             "photoData",
             "hidePhoto",
             "hideLocation",
+            "hideDescription",
+            "hideArea",
             "hideEvidence",
             "status",
             "history",
@@ -307,4 +311,6 @@ class StaffReportActionSerializer(serializers.Serializer):
     evidenceData = serializers.CharField(required=False, allow_blank=True)
     hidePhoto = serializers.BooleanField(required=False)
     hideLocation = serializers.BooleanField(required=False)
+    hideDescription = serializers.BooleanField(required=False)
+    hideArea = serializers.BooleanField(required=False)
     hideEvidence = serializers.BooleanField(required=False)

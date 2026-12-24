@@ -405,6 +405,38 @@ class PublicReportSubmissionTests(TestCase):
         self.assertNotIn("trackingCode", tracked.data)
         self.assertNotIn("lat", tracked.data)
         self.assertNotIn("lng", tracked.data)
+        self.assertEqual(tracked.data["description"], "")
+        self.assertEqual(tracked.data["area"], "Dilla City")
+
+        admin = User.objects.create_user(
+            username="privacy-admin",
+            name="Privacy Admin",
+            role=User.Role.ADMIN,
+        )
+        self.client.force_authenticate(admin)
+        visibility_response = self.client.patch(
+            f"/staff/reports/{report.id}",
+            {
+                "type": "set_visibility",
+                "hideDescription": False,
+                "hideArea": False,
+            },
+            format="json",
+        )
+        self.assertEqual(visibility_response.status_code, 200)
+        self.assertFalse(visibility_response.data["hideDescription"])
+        self.assertFalse(visibility_response.data["hideArea"])
+        self.client.force_authenticate(user=None)
+        revealed = self.client.post(
+            "/public/reports/track",
+            {
+                "reportId": report.id,
+                "trackingCode": response.data["trackingCode"],
+            },
+            format="json",
+        )
+        self.assertEqual(revealed.data["description"], self.payload["description"])
+        self.assertEqual(revealed.data["area"], self.payload["area"])
 
     def test_submission_persists_the_selected_map_coordinates(self):
         response = self.client.post(
@@ -559,6 +591,21 @@ class PublicReportSubmissionTests(TestCase):
         ):
             ReportStatusHistory.objects.create(report=report, status=state)
 
+        with patch("reports.views.create_signed_url") as hidden_signed_url:
+            hidden = self.client.post(
+                "/public/reports/track",
+                {
+                    "reportId": report.id,
+                    "trackingCode": created.data["trackingCode"],
+                },
+                format="json",
+            )
+        self.assertEqual(hidden.status_code, 200)
+        self.assertIsNone(hidden.data["evidenceUrl"])
+        hidden_signed_url.assert_not_called()
+
+        report.hide_evidence = False
+        report.save(update_fields=["hide_evidence"])
         tracked = self.client.post(
             "/public/reports/track",
             {

@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db.models import Count, Q
 from django.utils import timezone
 
@@ -118,7 +119,7 @@ def _set_refresh_cookie(response: Response, refresh_token: str, remember_me: boo
         refresh_token,
         httponly=True,
         samesite="Lax",
-        secure=False,
+        secure=not settings.DEBUG,
         max_age=7 * 24 * 60 * 60 if remember_me else None,
         path="/api/auth/",
     )

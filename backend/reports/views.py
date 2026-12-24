@@ -364,7 +364,7 @@ class PublicReportTrackView(APIView):
                     approved_resolution.reviewed_at
                     or approved_resolution.submitted_at
                 ).isoformat()
-                if approved_resolution.evidence_path:
+                if approved_resolution.evidence_path and not report.hide_evidence:
                     evidence_url = create_signed_url(
                         approved_resolution.evidence_path,
                     )
@@ -374,8 +374,8 @@ class PublicReportTrackView(APIView):
                 "id": report.id,
                 "category": report.category,
                 "status": report.status,
-                "description": report.description,
-                "area": report.area,
+                "description": "" if report.hide_description else report.description,
+                "area": "Dilla City" if report.hide_area else report.area,
                 "submittedAt": report.submitted_at.isoformat(),
                 "lastUpdatedAt": report.updated_at.isoformat(),
                 "statusLabel": self.STATUS_LABELS.get(
@@ -757,6 +757,10 @@ class StaffReportDetailView(APIView):
                 report.hide_photo = data["hidePhoto"]
             if "hideLocation" in data:
                 report.hide_location = data["hideLocation"]
+            if "hideDescription" in data:
+                report.hide_description = data["hideDescription"]
+            if "hideArea" in data:
+                report.hide_area = data["hideArea"]
             if "hideEvidence" in data:
                 report.hide_evidence = data["hideEvidence"]
 
