@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import PublicLayout, { Contained } from "./components/PublicLayout";
 import StaffLayout from "./components/StaffLayout";
 import AdminWorkersPage from "./pages/AdminWorkersPage";
+import CitizenAccountPage from "./pages/CitizenAccountPage";
 import Dashboard from "./pages/Dashboard";
 import AdminProfilePage from "./pages/AdminProfilePage";
 import Home from "./pages/Home";
@@ -44,10 +45,12 @@ export default function App() {
           <Route path="issues" element={<PublicIssues />} />
           <Route path="report" element={<ReportForm />} />
           <Route path="track" element={<TrackReport />} />
+          <Route path="citizen" element={<CitizenAccountPage />} />
           <Route path="*" element={<p className="py-16">{t("pages.notFound")}</p>} />
         </Route>
       </Route>
 
+      <Route path="signup" element={<Navigate to="/staff?mode=signup" replace />} />
       <Route path="worker/login" element={<Navigate to="/staff" replace />} />
       <Route path="worker/*" element={<WorkerPathRedirect />} />
 

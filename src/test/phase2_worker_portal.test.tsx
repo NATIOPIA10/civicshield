@@ -139,7 +139,7 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
     ).toBeInTheDocument();
 
     const header = document.querySelector("header")!;
-    expect(within(header).getByRole("link", { name: "Staff sign in" })).toHaveAttribute("href", "/staff");
+    expect(within(header).getByRole("link", { name: "Sign in / Sign up" })).toHaveAttribute("href", "/staff");
     expect(within(header).queryByRole("link", { name: "Worker portal" })).not.toBeInTheDocument();
 
     renderApp("/worker/login");
@@ -292,5 +292,40 @@ describe("Phase 2: Worker Portal Integrated with Unified Staff Sign In", () => {
     await user.type(screen.getByLabelText("Confirm New Password"), "mammeNewPass8");
     await user.click(screen.getByRole("button", { name: "Change Password" }));
     expect(await screen.findByText("Password updated successfully.")).toBeInTheDocument();
+  });
+
+  it("offers optional citizen sign up under Sign in / Sign up while keeping /report and /track open without an account", async () => {
+    const user = userEvent.setup();
+    renderApp("/staff");
+
+    // Citizens see direct no-account options right on Sign in / Sign up
+    expect(screen.getByText("No account needed for citizens")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Sign up" }));
+    expect(
+      await screen.findByRole("heading", { name: "Sign up" })
+    ).toBeInTheDocument();
+
+    // Prevent registering over reserved staff usernames
+    await user.type(screen.getByLabelText("Full name"), "Selam Tadesse");
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("Password (min 6 chars)"), "citizen123");
+    await user.type(screen.getByLabelText("Confirm password"), "citizen123");
+    await user.click(screen.getByRole("button", { name: "Sign up" }));
+    expect(await screen.findByText(/already taken/i)).toBeInTheDocument();
+
+    // Register new optional citizen account
+    const usernameInput = screen.getByLabelText("Username");
+    await user.clear(usernameInput);
+    await user.type(usernameInput, "selam_dilla");
+    await user.click(screen.getByRole("button", { name: "Sign up" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Welcome, Selam Tadesse" })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(
+      await screen.findByRole("heading", { name: "Reported and solved in Dilla" })
+    ).toBeInTheDocument();
   });
 });

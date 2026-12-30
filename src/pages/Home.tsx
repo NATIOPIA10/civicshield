@@ -131,17 +131,17 @@ export default function Home() {
             <div className="group relative overflow-hidden rounded-2xl border border-line bg-surface shadow-lg">
               <ShowcaseImage
                 src="/images/dilla-city-1.jpg"
-                alt="Aerial panorama of Dilla City and the green Gedeo highlands"
+                alt={t("Aerial panorama of Dilla City and the green Gedeo highlands")}
               />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent p-4 text-white sm:p-5">
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300" />
                   <span className="text-xs font-semibold uppercase tracking-wider text-white/90">
-                    Dilla City · CivicShield Portal
+                    {t("Dilla City · CivicShield Portal")}
                   </span>
                 </div>
                 <p className="mt-1 text-sm font-semibold sm:text-base">
-                  Transparent neighborhood reporting &amp; verified repairs
+                  {t("Transparent neighborhood reporting & verified repairs")}
                 </p>
               </div>
             </div>
@@ -184,9 +184,9 @@ export default function Home() {
       <Band tone="white" label="dilla-gallery-heading">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <span className="pill bg-civic-soft text-civic-dark">Dilla City, Gedeo</span>
+            <span className="pill bg-civic-soft text-civic-dark">{t("Dilla City, Gedeo")}</span>
             <h2 id="dilla-gallery-heading" className="mt-2 text-2xl font-bold tracking-tight">
-              Serving Every Kebele in Dilla City
+              {t("Serving Every Kebele in Dilla City")}
             </h2>
           </div>
           <Link to="/report" className="link text-sm">
@@ -197,14 +197,14 @@ export default function Home() {
           {DILLA_SHOWCASE.map((item) => (
             <article key={item.src} className="card-interactive group overflow-hidden">
               <div className="relative overflow-hidden">
-                <ShowcaseImage src={item.src} alt={item.title} />
+                <ShowcaseImage src={item.src} alt={t(item.title)} />
                 <span className="pill absolute left-3 top-3 bg-surface/90 text-civic-dark shadow-sm backdrop-blur-sm">
-                  {item.tag}
+                  {t(item.tag)}
                 </span>
               </div>
               <div className="p-5">
-                <h3 className="text-base font-bold text-ink sm:text-lg">{item.title}</h3>
-                <p className="mt-1.5 text-sm text-muted">{item.caption}</p>
+                <h3 className="text-base font-bold text-ink sm:text-lg">{t(item.title)}</h3>
+                <p className="mt-1.5 text-sm text-muted">{t(item.caption)}</p>
               </div>
             </article>
           ))}

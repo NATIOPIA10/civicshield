@@ -140,6 +140,7 @@ export default function StaffLayout() {
             navigate("/staff/worker", { replace: true });
           }
         }}
+        onCitizenLogin={() => navigate("/citizen", { replace: true })}
       />
     );
   }

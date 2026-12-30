@@ -28,6 +28,10 @@
     "label": "ቋንቋ",
     "options": "የቋንቋ ምርጫዎች"
   },
+  "theme": {
+    "switchToLight": "ወደ ብርሃን ሁነታ ቀይር",
+    "switchToDark": "ወደ ጨለማ ሁነታ ቀይር"
+  },
   "accessibility": {
     "skipToMain": "ወደ ዋናው ይዘት ይሂዱ",
     "main": "ዋና",

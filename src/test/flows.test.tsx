@@ -105,7 +105,7 @@ describe("staff flow", () => {
     await user.selectOptions(await screen.findByLabelText("Assign to organization"), "electric");
     await user.click(screen.getByRole("button", { name: "Assign report" }));
     expect(await screen.findByRole("heading", { name: "Assigned" })).toBeInTheDocument();
-    expect(screen.getByText(/Assigned to: Electric utility/)).toBeInTheDocument();
+    expect(screen.getByText(/Assigned to: Dilla Electric Utility/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     first.unmount();
 
@@ -144,7 +144,7 @@ describe("staff flow", () => {
     open("/staff");
     await signIn(user, "admin", "admin12345");
     await user.click(await screen.findByRole("link", { name: reportId }));
-    expect(await screen.findByText("Waiting for Electric utility (sample) to start work.")).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for Dilla Electric Utility to start work.")).toBeInTheDocument();
   });
 
   it("shows the reported location to the provider with links to open it and get directions", async () => {
@@ -714,7 +714,7 @@ describe("category and reassignment", () => {
   it("moves a report to another organization that handles the same category and sends it back to Assigned", async () => {
     const user = userEvent.setup();
     const { createOrganization } = await import("../api/client");
-    const second = await createOrganization("Electric Co-op (sample)", "electricity");
+    const second = await createOrganization("Electric Co-op", "electricity");
     if (typeof second === "string") throw new Error(second);
     const coop = { role: "provider" as const, orgId: second.id, name: "Co-op" };
     const { reportId } = await inProgress();
@@ -727,13 +727,13 @@ describe("category and reassignment", () => {
 
     // only organizations that handle Electricity are offered: not the water utility, and not the current organization
     const choices = within(screen.getByLabelText("Move to another organization")).getAllByRole("option").map((o) => o.textContent);
-    expect(choices).toEqual(["Choose...", "Electric Co-op (sample)"]);
+    expect(choices).toEqual(["Choose...", "Electric Co-op"]);
 
     await user.selectOptions(screen.getByLabelText("Move to another organization"), second.id);
     await user.click(screen.getByRole("button", { name: "Reassign report" }));
     expect(await screen.findByRole("heading", { name: "Assigned" })).toBeInTheDocument();
-    expect(screen.getByText("Reassigned from Electric utility (sample) to Electric Co-op (sample).")).toBeInTheDocument();
-    expect(screen.getByText("Waiting for Electric Co-op (sample) to start work.")).toBeInTheDocument();
+    expect(screen.getByText("Reassigned from Dilla Electric Utility to Electric Co-op.")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for Electric Co-op to start work.")).toBeInTheDocument();
 
     const { listStaffReports } = await import("../api/client");
     expect((await listStaffReports(coop)).map((r) => r.id)).toContain(reportId);
@@ -747,18 +747,18 @@ describe("category and reassignment", () => {
     await signIn(user, "admin", "admin12345");
     await user.click(await screen.findByRole("link", { name: reportId }));
     await user.selectOptions(await screen.findByLabelText("Category"), "water");
-    expect(screen.getByText(/This report is assigned to Electric utility \(sample\), which does not handle Water supply\. Saving takes it back to review/)).toBeInTheDocument();
+    expect(screen.getByText(/This report is assigned to Dilla Electric Utility, which does not handle Water supply\. Saving takes it back to review/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Why is the category changing?"), "Pipe burst, not electrical");
     await user.click(screen.getByRole("button", { name: "Save category" }));
 
     expect(await screen.findByRole("heading", { name: "Under review" })).toBeInTheDocument();
-    expect(screen.getByText("Taken back to review: Electric utility (sample) does not handle Water supply. Assign an organization that handles it.")).toBeInTheDocument();
+    expect(screen.getByText("Taken back to review: Dilla Electric Utility does not handle Water supply. Assign an organization that handles it.")).toBeInTheDocument();
     expect(screen.getByText("Assigned to: Not assigned")).toBeInTheDocument();
     // the old provider no longer has it, and the administrator can only pick a water organization
     const { listStaffReports } = await import("../api/client");
     expect((await listStaffReports(electric)).map((r) => r.id)).not.toContain(reportId);
     const choices = within(screen.getByLabelText("Assign to organization")).getAllByRole("option").map((o) => o.textContent);
-    expect(choices).toEqual(["Choose...", "Water utility (sample)"]);
+    expect(choices).toEqual(["Choose...", "Dilla Water Utility"]);
   });
 
   it("only offers organizations that handle the report's category when assigning", async () => {
@@ -769,7 +769,7 @@ describe("category and reassignment", () => {
     await signIn(user, "admin", "admin12345");
     await user.click(await screen.findByRole("link", { name: reportId }));
     const choices = within(await screen.findByLabelText("Assign to organization")).getAllByRole("option").map((o) => o.textContent);
-    expect(choices).toEqual(["Choose...", "Electric utility (sample)"]);
+    expect(choices).toEqual(["Choose...", "Dilla Electric Utility"]);
     expect(screen.getByText(/Only organizations that handle Electricity are listed/)).toBeInTheDocument();
   });
 
@@ -777,7 +777,7 @@ describe("category and reassignment", () => {
     const user = userEvent.setup();
     const { reportId } = await newReport("electricity");
     await staffAction(admin, reportId, { type: "start_review" });
-    localStorage.setItem("civicshield.mock.orgs.v1", JSON.stringify([{ id: "water", name: "Water utility (sample)", category: "water" }]));
+    localStorage.setItem("civicshield.mock.orgs.v1", JSON.stringify([{ id: "water", name: "Dilla Water Utility", category: "water" }]));
     open("/staff");
     await signIn(user, "admin", "admin12345");
     await user.click(await screen.findByRole("link", { name: reportId }));
@@ -790,11 +790,11 @@ describe("category and reassignment", () => {
     const { reportId } = await newReport("electricity");
     await staffAction(admin, reportId, { type: "start_review" });
     expect(await staffAction(admin, reportId, { type: "assign", orgId: "water" })).toBe(
-      "Water utility (sample) handles Water supply, not Electricity. Choose an organization that handles this category."
+      "Dilla Water Utility handles Water supply, not Electricity. Choose an organization that handles this category."
     );
     expect(await staffAction(admin, reportId, { type: "assign", orgId: "electric" })).toMatchObject({ status: "assigned" });
     expect(await staffAction(admin, reportId, { type: "reassign", orgId: "water" })).toBe(
-      "Water utility (sample) handles Water supply, not Electricity. Choose an organization that handles this category."
+      "Dilla Water Utility handles Water supply, not Electricity. Choose an organization that handles this category."
     );
 
     await staffAction(electric, reportId, { type: "start_work" });
@@ -895,7 +895,7 @@ describe("admin dashboard design", () => {
     await devSeedDemoReports();
     await openDashboard(user);
     const workload = screen.getByRole("heading", { name: "Workload by organization (open reports)" }).closest("section")!;
-    for (const name of ["Electric utility (sample)", "Water utility (sample)", "Telecom provider (sample)", "Roads and construction office (sample)"]) {
+    for (const name of ["Dilla Electric Utility", "Dilla Water Utility", "Dilla Telecom Office", "Dilla Roads & Construction Office"]) {
       expect(within(workload).getByText(name)).toBeInTheDocument();
     }
     expect(within(workload).getByRole("link", { name: "Manage organizations" })).toHaveAttribute("href", "/staff/organizations");
@@ -1034,7 +1034,7 @@ describe("reports page like the dashboard", () => {
     await signIn(user, "admin", "admin12345");
     const row = (await screen.findByRole("link", { name: power.reportId })).closest("tr")!;
     expect(within(row).getByText("Electricity")).toBeInTheDocument();
-    expect(within(row).getByText("Electric utility (sample)")).toBeInTheDocument();
+    expect(within(row).getByText("Dilla Electric Utility")).toBeInTheDocument();
     expect(within(row).getByText("Assigned")).toBeInTheDocument();
 
     const all = screen.getByRole("button", { name: /^All reports/ });
@@ -1110,11 +1110,11 @@ describe("organizations page like the dashboard", () => {
     expect(stat("Categories covered")).toHaveTextContent("4 of 4");
     expect(screen.getByText("Every category has an organization")).toBeInTheDocument();
 
-    const water = card("Water utility (sample)");
+    const water = card("Dilla Water Utility");
     expect(water).toHaveTextContent("Handles Water supply");
     expect(figure(water, "Staff accounts")).toHaveTextContent("1");
     expect(figure(water, "Reports assigned")).toHaveTextContent("1");
-    const electric = card("Electric utility (sample)");
+    const electric = card("Dilla Electric Utility");
     expect(electric).toHaveTextContent("Handles Electricity");
     expect(figure(electric, "Reports assigned")).toHaveTextContent("0");
     expect(screen.queryByText(/No organization handles:/)).not.toBeInTheDocument();
@@ -1138,8 +1138,8 @@ describe("organizations page like the dashboard", () => {
     localStorage.setItem(
       "civicshield.mock.orgs.v1",
       JSON.stringify([
-        { id: "electric", name: "Electric utility (sample)", category: "electricity" },
-        { id: "water", name: "Water utility (sample)", category: "water" },
+        { id: "electric", name: "Dilla Electric Utility", category: "electricity" },
+        { id: "water", name: "Dilla Water Utility", category: "water" },
       ])
     );
     await openOrganizations(user);
@@ -1160,7 +1160,7 @@ describe("organizations page like the dashboard", () => {
     await openOrganizations(user);
     await user.click(screen.getByRole("button", { name: "Add organization" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter the organization's name.");
-    await user.type(screen.getByLabelText("Name"), "water utility (sample)");
+    await user.type(screen.getByLabelText("Name"), "dilla water utility");
     await user.click(screen.getByRole("button", { name: "Add organization" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("An organization with this name already exists."));
   });
@@ -1194,12 +1194,16 @@ describe("staff accounts page like the dashboard", () => {
     expect(screen.getByText("Every organization has a provider account")).toBeInTheDocument();
     expect(screen.queryByText(/No provider account yet/)).not.toBeInTheDocument();
 
-    const water = person("Water utility (sample)");
+    const water = person("Dilla Water Utility");
     expect(water).toHaveTextContent("provider_water");
     expect(water).toHaveTextContent("Service provider");
     const admin = person("City administrator");
     expect(admin).toHaveTextContent("admin");
     expect(admin).toHaveTextContent("All organizations");
+
+    // Admin can reveal staff passwords directly on the card
+    await user.click(within(water).getByRole("button", { name: "Show password for Dilla Water Utility" }));
+    expect(within(water).getByText("provider12345")).toBeInTheDocument();
   });
 
   it("filters the people by role", async () => {
@@ -1208,17 +1212,17 @@ describe("staff accounts page like the dashboard", () => {
     await user.click(screen.getByRole("button", { name: "Administrators (1)" }));
     expect(screen.getByRole("button", { name: "Administrators (1)" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("heading", { name: "City administrator" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Water utility (sample)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Dilla Water Utility" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Providers (4)" }));
     expect(screen.queryByRole("heading", { name: "City administrator" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Water utility (sample)" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Dilla Water Utility" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "All (5)" }));
     expect(screen.getByRole("heading", { name: "City administrator" })).toBeInTheDocument();
   });
 
-  it("creates an account as a new card, with a password that can be shown or hidden", async () => {
+  it("creates an account as a new card, with a password that can be shown or hidden, and lets admin edit it", async () => {
     const user = userEvent.setup();
     await openAccounts(user);
     await user.type(screen.getByLabelText("Full name"), "Sara Bekele");
@@ -1234,10 +1238,28 @@ describe("staff accounts page like the dashboard", () => {
 
     expect(await screen.findByText("Account sara created.")).toBeInTheDocument();
     await screen.findByRole("heading", { name: "Sara Bekele" });
-    expect(person("Sara Bekele")).toHaveTextContent("Roads and construction office (sample)");
+    expect(person("Sara Bekele")).toHaveTextContent("Dilla Roads & Construction Office");
     await waitFor(() => expect(stat("Total accounts")).toHaveTextContent("6"));
     expect(screen.getByLabelText("Full name")).toHaveValue("");
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute("type", "password"); // hidden again for the next account
+
+    // Admin edits the created staff account and updates their name & password
+    await user.click(within(person("Sara Bekele")).getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog");
+    const editName = within(dialog).getByLabelText("Full name");
+    await user.clear(editName);
+    await user.type(editName, "Sara Bekele Updated");
+    const editPw = within(dialog).getByLabelText(/^Password/);
+    expect(editPw).toHaveValue("longenough1");
+    await user.clear(editPw);
+    await user.type(editPw, "saraUpdated99");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("Updated Sara Bekele Updated.")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Sara Bekele Updated" });
+    const updatedCard = person("Sara Bekele Updated");
+    await user.click(within(updatedCard).getByRole("button", { name: "Show password for Sara Bekele Updated" }));
+    expect(within(updatedCard).getByText("saraUpdated99")).toBeInTheDocument();
   });
 
   it("only asks for an organization when the account is for a provider", async () => {
@@ -1253,11 +1275,11 @@ describe("staff accounts page like the dashboard", () => {
   it("says which organizations have nobody to work on their reports, and stops once one is added", async () => {
     const user = userEvent.setup();
     const { createOrganization } = await import("../api/client");
-    const org = await createOrganization("Road Authority (sample)", "infrastructure");
+    const org = await createOrganization("Dilla Road Authority", "infrastructure");
     if (typeof org === "string") throw new Error(org);
     await openAccounts(user);
     expect(stat("Organizations with a team")).toHaveTextContent("4 of 5");
-    expect(screen.getByText(/No provider account yet for: Road Authority \(sample\)/)).toHaveTextContent("cannot be worked on");
+    expect(screen.getByText(/No provider account yet for: Dilla Road Authority/)).toHaveTextContent("cannot be worked on");
     expect(screen.getByText("Some have no one to work on reports")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Full name"), "Dawit");

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { getCitizenSession } from "../api/client";
 import ChatWidget from "./ChatWidget";
 import { PAD } from "../layoutClasses";
 import { Icon, Logo } from "./icons";
@@ -10,12 +11,13 @@ import { ThemeToggle } from "./ThemeToggle";
 const wrap = `w-full ${PAD}`;
 
 const navLink = ({ isActive }: { isActive: boolean }) =>
-  `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${isActive ? "bg-civic-soft text-civic-dark" : "text-muted hover:bg-paper hover:text-ink"}`;
+  `rounded-lg px-3 py-2 text-sm font-medium ${isActive ? "bg-civic-soft text-civic-dark" : "text-muted hover:bg-paper hover:text-ink"}`;
 
 export default function PublicLayout() {
   const { t } = useTranslation("public");
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
+  const citizen = getCitizenSession();
   useEffect(() => { setOpen(false); window.scrollTo?.(0, 0); }, [pathname]);
 
   return (
@@ -26,7 +28,7 @@ export default function PublicLayout() {
 
       <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
         <div className={`${wrap} flex h-16 items-center justify-between gap-4`}>
-          <Link to="/" className="flex shrink-0 items-center gap-2.5" aria-label={t("CivicShield home")}>
+          <Link to="/" className="flex items-center gap-2.5" aria-label={t("CivicShield home")}>
             <Logo />
             <span className="leading-tight">
               <span className="block text-base font-bold tracking-tight sm:text-lg">CivicShield</span>
@@ -39,8 +41,12 @@ export default function PublicLayout() {
               <NavLink to="/" end className={navLink}>{t("Home")}</NavLink>
               <NavLink to="/issues" className={navLink}>{t("Public issues")}</NavLink>
               <NavLink to="/track" className={navLink}>{t("Track a report")}</NavLink>
-              <NavLink to="/staff" className={navLink}>{t("Staff sign in")}</NavLink>
-              <Link to="/report" className="btn btn-primary btn-sm ml-2 whitespace-nowrap">{t("Report an issue")}</Link>
+              {citizen ? (
+                <NavLink to="/citizen" className={navLink}>{citizen.name}</NavLink>
+              ) : (
+                <NavLink to="/staff" className={navLink}>{t("Sign in / Sign up")}</NavLink>
+              )}
+              <Link to="/report" className="btn btn-primary btn-sm ml-2">{t("Report an issue")}</Link>
             </nav>
 
             <LanguageSwitcher />
@@ -68,7 +74,11 @@ export default function PublicLayout() {
               <NavLink to="/" end className={(p) => `${navLink(p)} py-3`}>{t("Home")}</NavLink>
               <NavLink to="/issues" className={(p) => `${navLink(p)} py-3`}>{t("Public issues")}</NavLink>
               <NavLink to="/track" className={(p) => `${navLink(p)} py-3`}>{t("Track a report")}</NavLink>
-              <NavLink to="/staff" className={(p) => `${navLink(p)} py-3`}>{t("Staff sign in")}</NavLink>
+              {citizen ? (
+                <NavLink to="/citizen" className={(p) => `${navLink(p)} py-3`}>{citizen.name}</NavLink>
+              ) : (
+                <NavLink to="/staff" className={(p) => `${navLink(p)} py-3`}>{t("Sign in / Sign up")}</NavLink>
+              )}
               <Link to="/report" className="btn btn-primary mt-2 w-full">{t("Report an issue")}</Link>
             </div>
           </nav>
@@ -102,12 +112,13 @@ export default function PublicLayout() {
           <nav aria-label={t("For staff")}>
             <p className="text-sm font-semibold">{t("For staff")}</p>
             <ul className="mt-3 grid gap-2 text-sm">
-              <li><Link className="link" to="/staff">{t("Staff sign in")}</Link></li>
+              <li><Link className="link" to="/staff">{t("Sign in / Sign up")}</Link></li>
+              <li><Link className="link" to="/citizen">{t("Citizen account")}</Link></li>
             </ul>
           </nav>
         </div>
         <p className="border-t border-line py-4 text-center text-xs text-muted">
-          {t("Reports submitted here are received by CivicShield and reviewed by the City Administration.")}
+          {t("CivicShield is a Dilla University final-year project prototype. Reports made here are not sent to any institution.")}
         </p>
       </footer>
 

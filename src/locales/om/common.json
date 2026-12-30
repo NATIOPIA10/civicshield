@@ -28,6 +28,10 @@
     "label": "Afaan",
     "options": "Filannoowwan afaanii"
   },
+  "theme": {
+    "switchToLight": "Gara haala ifaatti jijjiiri",
+    "switchToDark": "Gara haala dukkanaa'aatti jijjiiri"
+  },
   "accessibility": {
     "skipToMain": "Gara qabiyyee ijoo darbii",
     "main": "Ijoo",
